@@ -1,0 +1,11 @@
+[server]
+maxUploadSize = 50
+maxMessageSize = 500
+enableXsrfProtection = true
+[theme]
+base = "dark"
+primaryColor = "#E5C17B"
+backgroundColor = "#0B1622"
+[server]
+maxUploadSize = 15
+browser.gatherUsageStats = false
