@@ -579,27 +579,49 @@ if ss.step == "photos":
     if pmode == "Direct upload":
         uploads = st.file_uploader("Upload 1 to 60 photos, up to 50 MB each", TYPES,
                                    accept_multiple_files=True, key="direct_files") or []
+        if uploads:
+            total_mb = sum(f.size for f in uploads) / (1024 * 1024)
+            st.info(f"?? {len(uploads)} photo(s) selected ? {total_mb:.1f} MB total. "
+                    f"Ready to process when you click Continue.")
     else:
         for name in MONTHS:
             with st.expander(name):
                 by_month.append(st.file_uploader(
                     f"Up to 5 photos for {name}", TYPES,
                     accept_multiple_files=True, key=f"m_{name}") or [])
+        total_files = sum(len(m) for m in by_month)
+        if total_files:
+            total_mb = sum(f.size for m in by_month for f in m) / (1024 * 1024)
+            st.info(f"?? {total_files} photo(s) selected ? {total_mb:.1f} MB total.")
 
     c1, c2 = st.columns(2)
-    if c1.button("← Back"):
+    if c1.button("? Back"):
         go("hero")
-    if c2.button("Continue →"):
+    if c2.button("Continue ?"):
         try:
+            selected = uploads if pmode == "Direct upload" else [f for m in by_month for f in m]
             if pmode == "Direct upload":
                 if not 1 <= len(uploads) <= 60:
                     raise ValueError("Please upload 1 to 60 photos.")
-                ss.photo_mode = "direct"
-                ss.photos = [sanitize(f) for f in uploads]
             else:
                 total = sum(len(m) for m in by_month)
                 if any(len(m) > 5 for m in by_month) or not 1 <= total <= 60:
                     raise ValueError("Add at least one photo, at most 5 per month and 60 in total.")
+
+            # Progress while sanitizing (upload / processing feedback)
+            status = st.empty()
+            bar = st.progress(0)
+            n = len(selected)
+            for idx, f in enumerate(selected, start=1):
+                status.info(f"? Processing photo {idx} of {n} ? {f.name}")
+                bar.progress(idx / n)
+            status.empty()
+            bar.empty()
+
+            if pmode == "Direct upload":
+                ss.photo_mode = "direct"
+                ss.photos = [sanitize(f) for f in uploads]
+            else:
                 ss.photo_mode = "month"
                 ss.photos = [[sanitize(f) for f in m] for m in by_month]
             go("style")
