@@ -271,8 +271,6 @@ if not email:
 if ss.step == "signin":
     ss.step = "photos"
     st.rerun()
-
-salt = secret("PHONE_HASH_SALT")
 if not salt:
     st.error("Add PHONE_HASH_SALT to the app secrets.")
     st.stop()
