@@ -251,11 +251,11 @@ def theme_card_html(name, colors):
   </div>
 </div>"""
 
+# After sign-in, always land on Photos (admin uses sidebar for dashboard)
 if ss.step == "signin":
     ss.step = "photos"
     st.rerun()
 
-# ---------- STEP 0: PUBLIC LANDING PAGE ----------
 if ss.step == "hero":
     st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
     <em>Your photos. Your dates. A calendar made for you.</em></div>""",
