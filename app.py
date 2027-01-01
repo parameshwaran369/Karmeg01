@@ -1,16 +1,15 @@
 ﻿import calendar
 import inspect
-import base64
-import io
+import json
 import tempfile
 import time
 import uuid
-import requests
-from PIL import Image
-import json
+import base64
+import io
 from datetime import date
 from pathlib import Path
 import pymupdf
+import requests
 import streamlit as st
 
 import payments
@@ -76,16 +75,17 @@ TRENDING_MAP = {
     "Bold Geometric": "Minimalist White",
 }
 
-# ---- Credit pricing ----
 CREDIT_INR_BASE = 33
-CREDIT_BLOCK = 100          # 100 credits = ?33
-FREE_CREDITS = 300          # 3 free branded calendars OR 1 free clean calendar
-COST_BRANDED = 100          # 100 credits = ?33 (with branding)
-COST_CLEAN = 300            # 300 credits = ?99 (without branding)
+CREDIT_BLOCK = 100
+FREE_CREDITS = 300
+COST_BRANDED = 100
+COST_CLEAN = 300
 PACKS = [100, 300, 600, 1200]
+
 def pack_price(q):
     return q * CREDIT_INR_BASE // CREDIT_BLOCK
-CREDIT_INR = 33
+
+CREDIT_INR = CREDIT_INR_BASE
 
 BASE_DIR = Path(__file__).parent
 SPONSOR_CACHE_DIR = Path(tempfile.gettempdir()) / "calendar_sponsor_cache"
@@ -130,8 +130,7 @@ def load_manifest():
 def save_manifest(m):
     if not _pg_available():
         return
-    import time as _t
-    m["ver"] = int(_t.time() * 1000)
+    m["ver"] = int(time.time() * 1000)
     try:
         conn = _pg_conn()
         try:
@@ -207,15 +206,6 @@ def monthly_banners():
         out.append(lst)
     return out
 
-def _clear_folder(folder):
-    if folder.exists():
-        for p in folder.iterdir():
-            if p.is_file():
-                try:
-                    p.unlink()
-                except Exception:
-                    pass
-
 def sign_out():
     google = getattr(st.user, "is_logged_in", False)
     st.session_state.clear()
@@ -227,10 +217,24 @@ def current_email():
         return st.user.email
     return ss.get("email", "")
 
+# ---------- STEP 0: HERO (landing page) ----------
+if ss.step == "hero":
+    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
+    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
+                unsafe_allow_html=True)
+    st.write("")
+    if st.button("GET MY CALENDAR"):
+        if current_email():
+            ss.step = "photos"
+        else:
+            ss.step = "signin"
+        st.rerun()
+    st.stop()
+
 # ---------- AUTH GATE ----------
 email = current_email()
 if not email:
-    st.subheader("🪙 Sign in to get your Coins")
+    st.subheader("Sign in to continue")
     st.caption("Sign in to get 300 free Coins (enough for 3 Standard PDFs or 1 Clean PDF).")
     if secret("auth") and st.button("Sign in with Google"):
         st.login()
@@ -256,78 +260,32 @@ if not email:
                     st.rerun()
                 st.error("Wrong or expired code.")
     elif not secret("auth"):
-        st.error("Sign-in is not set up. Add [auth] or SMTP secrets.")
+        st.error("Sign-in is not set up.")
 
-    if st.button("← Back"):
+    if st.button("Back"):
         ss.step = "hero"
         st.rerun()
     st.stop()
 
-
-if ss.step == "signin":
-    ss.step = "photos"
-    st.rerun()
-
-if ss.step == "hero":
-    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
-    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
-                unsafe_allow_html=True)
-    st.write("")
-    if st.button("GET MY CALENDAR"):
-        if current_email():
-            ss.step = "photos"
-        else:
-            ss.step = "signin"
-        st.rerun()
-    st.stop()
-def theme_card_html(name, colors):
-    bg, ink, accent = colors
-    return f"""
-<div style="background:{bg};border:2px solid {accent};border-radius:16px;padding:16px;
- min-height:190px;display:flex;flex-direction:column;justify-content:space-between;
- color:{ink};box-shadow:0 6px 18px #0004;margin-bottom:8px;">
-  <div style="display:flex;justify-content:space-between;align-items:center;">
-    <div style="font-family:'Noto Serif',serif;font-weight:700;font-size:15px;color:{accent};">{name}</div>
-    <div style="display:flex;gap:5px;">
-      <span style="width:14px;height:14px;border-radius:50%;background:{bg};border:1px solid {ink};display:inline-block;"></span>
-      <span style="width:14px;height:14px;border-radius:50%;background:{ink};display:inline-block;"></span>
-      <span style="width:14px;height:14px;border-radius:50%;background:{accent};display:inline-block;"></span>
-    </div>
-  </div>
-  <div style="font-family:'Noto Serif',serif;font-size:22px;font-weight:700;margin:10px 0 6px;">January 2027</div>
-  <div style="font-style:italic;font-size:11px;opacity:.85;margin-bottom:8px;">"Golden memories all year long"</div>
-  <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
-    <span style="background:{accent};color:{bg};padding:3px 9px;border-radius:999px;
-     font-size:10px;font-weight:700;">Special day</span>
-    <span style="border:1px solid {ink};padding:2px 6px;border-radius:6px;font-size:10px;">Sun 12</span>
-    <span style="border:1px solid {accent};padding:2px 6px;border-radius:6px;font-size:10px;">Mon 14</span>
-  </div>
-</div>"""
-
-# After sign-in, always land on Photos (admin uses sidebar for dashboard)
-if ss.step == "signin":
-    ss.step = "photos"
-    st.rerun()
-
-
-
 # ---------- SIGNED IN ----------
+if ss.step == "signin":
+    ss.step = "photos"
+    st.rerun()
+
 salt = secret("PHONE_HASH_SALT")
 if not salt:
     st.error("Add PHONE_HASH_SALT to the app secrets.")
     st.stop()
 
 uid = auth.user_id(email, salt)
-redis = (secret("UPSTASH_REDIS_REST_URL"), secret("UPSTASH_REDIS_REST_TOKEN"))
 try:
-    left = FREE_CREDITS - auth.change_used(uid, 0, *redis)
-except auth.requests.RequestException:
+    left = FREE_CREDITS - auth.change_used(uid, 0)
+except Exception:
     st.error("Could not check your credits. Please try again.")
     st.stop()
 
 ADMIN_EMAIL = secret("ADMIN_EMAIL", "karmegtech@gmail.com")
 is_admin = email == ADMIN_EMAIL
-
 
 if ss.step not in ("admin", "photos", "style", "dates", "create", "preview"):
     ss.step = "photos"
@@ -343,15 +301,15 @@ with st.sidebar:
         unsafe_allow_html=True,
     )
     if is_admin:
-        st.markdown("### 🔧 Admin")
-        if st.button("Sponsor Dashboard", use_container_width=True):
+        st.markdown("### Admin")
+        if st.button("Sponsor Dashboard", width="stretch"):
             ss.step = "admin"
             st.rerun()
-        if st.button("← Back to App", use_container_width=True):
+        if st.button("Back to App", width="stretch"):
             ss.step = "photos"
             st.rerun()
     st.divider()
-    if st.button("Sign out", use_container_width=True):
+    if st.button("Sign out", width="stretch"):
         sign_out()
         st.rerun()
 
@@ -371,8 +329,6 @@ def render():
     ss.free = build_pdf(**ss.cal, brand=BRAND, watermark=True, **args)
     with pymupdf.open(stream=ss.free, filetype="pdf") as doc:
         ss.previews = [p.get_pixmap(dpi=70).tobytes("png") for p in doc]
-    if ss.get("unlocked_clean"):
-        ss.clean = build_pdf(**ss.cal, watermark=False)
 
 def closest_theme(typed, fallback):
     typed = (typed or "").strip()
@@ -429,10 +385,10 @@ def create_calendar(theme_key):
         go("preview")
     except ValueError as e:
         st.error(str(e))
-    except auth.requests.RequestException:
-        st.error("Could not reach the credit service. Please try again.")
     except Exception:
         st.error("Could not create the calendar. Please try again.")
+
+STEPS = {"photos": 1, "style": 2, "dates": 3, "preview": 4}
 
 def render_admin_dashboard():
     st.header("Sponsor Dashboard")
@@ -475,7 +431,6 @@ def render_admin_dashboard():
         if not _pg_available():
             st.error("DATABASE_URL not configured in secrets.")
         else:
-            import uuid, base64, io
             from PIL import Image as PILImage
             conn = _pg_conn()
             try:
@@ -489,8 +444,7 @@ def render_admin_dashboard():
                                 img.thumbnail((2400, 800))
                                 buf = io.BytesIO()
                                 img.save(buf, "JPEG", quality=85)
-                                ext = "jpg"
-                                data = buf.getvalue()
+                                ext, data = "jpg", buf.getvalue()
                             except Exception:
                                 ext = Path(f.name).suffix.lstrip(".") or "png"
                                 data = f.getvalue()
@@ -509,8 +463,7 @@ def render_admin_dashboard():
                                     img.thumbnail((2400, 800))
                                     buf = io.BytesIO()
                                     img.save(buf, "JPEG", quality=85)
-                                    ext = "jpg"
-                                    data = buf.getvalue()
+                                    ext, data = "jpg", buf.getvalue()
                                 except Exception:
                                     ext = Path(f.name).suffix.lstrip(".") or "png"
                                     data = f.getvalue()
@@ -565,8 +518,6 @@ def render_admin_dashboard():
     st.divider()
     st.caption(f"Admin: {email}")
 
-STEPS = {"photos": 1, "style": 2, "dates": 3, "preview": 4}
-
 if ss.step == "admin" and is_admin:
     render_admin_dashboard()
     st.stop()
@@ -580,12 +531,11 @@ if ss.step == "photos":
                      ["Direct upload", "Month-wise upload"], key="pmode")
     uploads, by_month = [], []
     if pmode == "Direct upload":
-        uploads = st.file_uploader(
-            "Upload 1 to 60 photos, up to 50 MB each", TYPES,
-            accept_multiple_files=True, key="direct_files") or []
+        uploads = st.file_uploader("Upload 1 to 60 photos, up to 50 MB each", TYPES,
+                                   accept_multiple_files=True, key="direct_files") or []
         if uploads:
             total_mb = sum(f.size for f in uploads) / (1024 * 1024)
-            st.success(f"{len(uploads)} photo(s) selected ? {total_mb:.1f} MB total.")
+            st.success(f"{len(uploads)} photo(s) selected — {total_mb:.1f} MB total.")
     else:
         for name in MONTHS:
             with st.expander(name):
@@ -595,7 +545,7 @@ if ss.step == "photos":
         total_files = sum(len(m) for m in by_month)
         if total_files:
             total_mb = sum(f.size for m in by_month for f in m) / (1024 * 1024)
-            st.success(f"{total_files} photo(s) selected ? {total_mb:.1f} MB total.")
+            st.success(f"{total_files} photo(s) selected — {total_mb:.1f} MB total.")
 
     c1, c2 = st.columns(2)
     if c1.button("Back"):
@@ -611,20 +561,17 @@ if ss.step == "photos":
                 if any(len(m) > 5 for m in by_month) or not 1 <= total <= 60:
                     raise ValueError("Add at least one photo, at most 5 per month and 60 in total.")
 
-            # Upload / processing status
             status_text = st.empty()
             progress = st.progress(0)
             n = len(selected)
-            processed = []
 
             if pmode == "Direct upload":
+                processed = []
                 for idx, f in enumerate(selected, start=1):
                     mb = f.size / (1024 * 1024)
-                    status_text.info(
-                        f"Uploading and processing photo {idx} of {n} ? {f.name} ({mb:.1f} MB)")
+                    status_text.info(f"Processing photo {idx} of {n} — {f.name} ({mb:.1f} MB)")
                     processed.append(sanitize(f))
                     progress.progress(idx / n)
-
                 ss.photo_mode = "direct"
                 ss.photos = processed
             else:
@@ -636,12 +583,10 @@ if ss.step == "photos":
                         idx += 1
                         mb = f.size / (1024 * 1024)
                         status_text.info(
-                            f"Uploading and processing photo {idx} of {n} ? "
-                            f"{MONTHS[m_idx-1]}: {f.name} ({mb:.1f} MB)")
+                            f"Processing photo {idx} of {n} — {MONTHS[m_idx-1]}: {f.name} ({mb:.1f} MB)")
                         month_processed.append(sanitize(f))
                         progress.progress(idx / n)
                     processed_months.append(month_processed)
-
                 ss.photo_mode = "month"
                 ss.photos = processed_months
 
@@ -673,9 +618,9 @@ if ss.step == "style":
             with cols[idx % 2]:
                 st.markdown(theme_card_html(tname, THEMES[tname]), unsafe_allow_html=True)
                 selected = ss.theme_pick == tname
-                if st.button("✓ Selected" if selected else "Choose",
+                if st.button("Selected" if selected else "Choose",
                              key=f"th_{tname}", disabled=selected,
-                             use_container_width=True):
+                             width="stretch"):
                     ss.theme_pick = tname
                     st.rerun()
         picked = ss.theme_pick
@@ -698,9 +643,9 @@ if ss.step == "style":
     add_dates = st.checkbox("Add important dates (birthdays, anniversaries…)")
 
     c1, c2 = st.columns(2)
-    if c1.button("← Back"):
+    if c1.button("Back"):
         go("photos")
-    if c2.button("Continue →"):
+    if c2.button("Continue"):
         ss.year, ss.country, ss.size = year, country, size
         ss.typed_theme, ss.theme_pick, ss.note = typed, picked, note
         go("dates" if add_dates else "create")
@@ -720,16 +665,16 @@ if ss.step == "dates":
     for day, (text, hexc) in sorted(ss.specials.items()):
         a, b = st.columns([4, 1])
         a.color_picker(f"{day:%d %b %Y}: {text}", hexc, disabled=True, key=f"c{day}{hexc}")
-        if b.button("✕", key=f"x{day}", help="Remove"):
+        if b.button("Remove", key=f"x{day}"):
             del ss.specials[day]
             st.rerun()
     with st.expander(f"{ss.country} holidays in {ss.year}"):
         for day, name in sorted(get_holidays(ss.country, ss.year).items()):
             st.write(f"{day:%d %b}: {name}")
     c1, c2 = st.columns(2)
-    if c1.button("← Back"):
+    if c1.button("Back"):
         go("style")
-    if c2.button("Create my calendar →"):
+    if c2.button("Create my calendar"):
         go("create")
     st.stop()
 
@@ -755,7 +700,7 @@ if ss.step == "preview":
         go("hero")
 
     i = MONTHS.index(st.selectbox("Month", MONTHS))
-    st.image(ss.previews[i], use_container_width=True)
+    st.image(ss.previews[i], width="stretch")
     caption = st.text_input("Caption", ss.cal["captions"][i], key=f"cap{i}", max_chars=45)
     whole = st.checkbox("Fit full photo (no cropping)", ss.cal["fit"][i], key=f"fit{i}")
     if st.button("Apply changes"):
@@ -788,8 +733,7 @@ if ss.step == "preview":
 
     # ---- Coins Wallet & Download ----
     st.markdown("---")
-    st.subheader("\U0001FA99 Your Coins Wallet")
-
+    st.subheader("Your Coins Wallet")
     st.markdown(
         f"<div style='background:linear-gradient(135deg,#10263B,#16344F);"
         f"border:1px solid #B8862B;border-radius:16px;padding:20px 24px;"
@@ -810,66 +754,66 @@ if ss.step == "preview":
 
     d1, d2 = st.columns(2)
     with d1:
-        st.markdown("#### \U0001F4C4 Standard PDF")
+        st.markdown("#### Standard PDF")
         st.caption(f"Includes sponsor/brand footer. Costs \U0001FA99 **{COST_BRANDED} Coins** (\u20b9{pack_price(COST_BRANDED)}).")
         if ss.get("unlocked_branded"):
             st.download_button(
-                "\u2b07\ufe0f Download Standard PDF",
+                "Download Standard PDF",
                 ss.free,
                 "calendar_standard.pdf",
                 "application/pdf",
-                use_container_width=True,
+                width="stretch",
                 key="dl_branded_pdf",
             )
         elif left >= COST_BRANDED:
             if st.button(
-                f"\U0001FA99 Spend {COST_BRANDED} Coins to Unlock",
+                f"Spend {COST_BRANDED} Coins to Unlock",
                 key="unlock_branded",
-                use_container_width=True,
+                width="stretch",
             ):
-                auth.change_used(uid, COST_BRANDED, *redis)
+                auth.change_used(uid, COST_BRANDED)
                 ss.unlocked_branded = True
                 st.rerun()
         else:
             st.button(
-                f"\U0001FA99 Need {COST_BRANDED - left:,} more Coins",
+                f"Need {COST_BRANDED - left:,} more Coins",
                 disabled=True,
                 key="need_branded",
-                use_container_width=True,
+                width="stretch",
             )
 
     with d2:
-        st.markdown("#### \u2728 Clean PDF (No Branding)")
+        st.markdown("#### Clean PDF (No Branding)")
         st.caption(f"No watermark or sponsor footer. Costs \U0001FA99 **{COST_CLEAN} Coins** (\u20b9{pack_price(COST_CLEAN)}).")
         if ss.get("unlocked_clean"):
             st.download_button(
-                "\u2b07\ufe0f Download Clean PDF",
+                "Download Clean PDF",
                 ss.clean,
                 "calendar_clean.pdf",
                 "application/pdf",
-                use_container_width=True,
+                width="stretch",
                 key="dl_clean_pdf",
             )
         elif left >= COST_CLEAN:
             if st.button(
-                f"\U0001FA99 Spend {COST_CLEAN} Coins to Unlock",
+                f"Spend {COST_CLEAN} Coins to Unlock",
                 key="unlock_clean",
-                use_container_width=True,
+                width="stretch",
             ):
-                auth.change_used(uid, COST_CLEAN, *redis)
+                auth.change_used(uid, COST_CLEAN)
                 ss.unlocked_clean = True
                 ss.clean = build_pdf(**ss.cal, watermark=False)
                 st.rerun()
         else:
             st.button(
-                f"\U0001FA99 Need {COST_CLEAN - left:,} more Coins",
+                f"Need {COST_CLEAN - left:,} more Coins",
                 disabled=True,
                 key="need_clean",
-                use_container_width=True,
+                width="stretch",
             )
 
     st.markdown("---")
-    st.subheader("\U0001F4B3 Buy Coins")
+    st.subheader("Buy Coins")
     st.caption(
         f"Coins never expire. 100 Coins = \u20b9{CREDIT_INR_BASE}. "
         f"Use Coins to unlock Standard or Clean PDF downloads."
@@ -885,7 +829,7 @@ if ss.step == "preview":
     pack = st.selectbox(
         "Choose a Coin Pack",
         PACKS,
-        format_func=lambda q: f"\U0001FA99 {q:,} Coins ({PACK_NAMES.get(q, 'Pack')}) \u2014 \u20b9{pack_price(q)}",
+        format_func=lambda q: f"\U0001FA99 {q:,} Coins ({PACK_NAMES.get(q, 'Pack')}) — \u20b9{pack_price(q)}",
         key="credit_pack",
     )
     amount = pack_price(pack)
@@ -893,24 +837,23 @@ if ss.step == "preview":
     if not (rk and rs):
         st.caption("Online payments are not configured yet.")
     else:
-        if st.button(f"\U0001FA99 Buy {pack:,} Coins for \u20b9{amount}", key="buy_link_btn", use_container_width=True):
+        if st.button(f"Buy {pack:,} Coins for \u20b9{amount}", key="buy_link_btn", width="stretch"):
             ss.buy = payments.create_link(rk, rs, amount)
             ss.buy_qty = pack
         if "buy" in ss:
             st.link_button(
-                f"\U0001FA99 Pay \u20b9{pack_price(ss.buy_qty)} for {ss.buy_qty:,} Coins",
+                f"Pay \u20b9{pack_price(ss.buy_qty)} for {ss.buy_qty:,} Coins",
                 ss.buy[1],
-                use_container_width=True,
+                width="stretch",
             )
-            if st.button("I have paid", key="buy_paid_btn", use_container_width=True):
+            if st.button("I have paid", key="buy_paid_btn", width="stretch"):
                 if payments.is_paid(rk, rs, ss.buy[0]):
                     qty = ss.buy_qty
-                    auth.change_used(uid, -qty, *redis)
+                    auth.change_used(uid, -qty)
                     ss.pop("buy", None)
                     ss.pop("buy_qty", None)
-                    st.success(f"\U0001F389 Added \U0001FA99 {qty:,} Coins to your wallet!")
+                    st.success(f"Added {qty:,} Coins to your wallet.")
                     st.rerun()
                 else:
                     st.warning("Payment not received yet. Please try again shortly.")
     st.stop()
-
