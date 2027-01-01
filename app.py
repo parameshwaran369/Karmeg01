@@ -221,20 +221,38 @@ def current_email():
 def theme_card_html(name, colors):
     bg, ink, accent = colors
     return f"""
+<div style="background:{bg};border:2px solid {accent};border-radius:16px;padding:16px;
+ min-height:190px;display:flex;flex-direction:column;justify-content:space-between;
+ color:{ink};box-shadow:0 6px 18px #0004;margin-bottom:8px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <div style="font-family:'Noto Serif',serif;font-weight:700;font-size:15px;color:{accent};">{name}</div>
+    <div style="display:flex;gap:5px;">
+      <span style="width:14px;height:14px;border-radius:50%;background:{bg};border:1px solid {ink};display:inline-block;"></span>
+      <span style="width:14px;height:14px;border-radius:50%;background:{ink};display:inline-block;"></span>
+      <span style="width:14px;height:14px;border-radius:50%;background:{accent};display:inline-block;"></span>
+    </div>
+  </div>
+  <div style="font-family:'Noto Serif',serif;font-size:22px;font-weight:700;margin:10px 0 6px;">January 2027</div>
+  <div style="font-style:italic;font-size:11px;opacity:.85;margin-bottom:8px;">"Golden memories all year long"</div>
+  <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+    <span style="background:{accent};color:{bg};padding:3px 9px;border-radius:999px;
+     font-size:10px;font-weight:700;">Special day</span>
+    <span style="border:1px solid {ink};padding:2px 6px;border-radius:6px;font-size:10px;">Sun 12</span>
+    <span style="border:1px solid {accent};padding:2px 6px;border-radius:6px;font-size:10px;">Mon 14</span>
+  </div>
+</div>"""
 
-# ---------- HERO + SIGN-IN ----------
+# ---------- HERO + SIGN-IN (single screen) ----------
 email = current_email()
 
 if not email:
-    # Hero card at the top
     st.markdown(
         '<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>'
-        "<em>Your photos. Your dates. A calendar made for you.</em></div>",
+        '<em>Your photos. Your dates. A calendar made for you.</em></div>',
         unsafe_allow_html=True,
     )
     st.write("")
 
-    # Sign-in options
     st.subheader("Sign in to continue")
     st.caption("Sign in to get 300 free Coins (3 Standard PDFs or 1 Clean PDF).")
 
@@ -265,7 +283,6 @@ if not email:
     elif not secret("auth"):
         st.error("Sign-in is not set up.")
 
-    # GET MY CALENDAR button
     if st.button("GET MY CALENDAR"):
         if current_email():
             ss.step = "photos"
@@ -274,35 +291,11 @@ if not email:
             st.warning("Please sign in first, then click GET MY CALENDAR.")
     st.stop()
 
-# If signed in, route to Photos (not hero)
+# Signed in -> always land on Photos
 if ss.step in ("hero", "signin"):
     ss.step = "photos"
     st.rerun()
 
-<div style="background:{bg};border:2px solid {accent};border-radius:16px;padding:16px;
- min-height:190px;display:flex;flex-direction:column;justify-content:space-between;
- color:{ink};box-shadow:0 6px 18px #0004;margin-bottom:8px;">
-  <div style="display:flex;justify-content:space-between;align-items:center;">
-    <div style="font-family:'Noto Serif',serif;font-weight:700;font-size:15px;color:{accent};">{name}</div>
-    <div style="display:flex;gap:5px;">
-      <span style="width:14px;height:14px;border-radius:50%;background:{bg};border:1px solid {ink};display:inline-block;"></span>
-      <span style="width:14px;height:14px;border-radius:50%;background:{ink};display:inline-block;"></span>
-      <span style="width:14px;height:14px;border-radius:50%;background:{accent};display:inline-block;"></span>
-    </div>
-  </div>
-  <div style="font-family:'Noto Serif',serif;font-size:22px;font-weight:700;margin:10px 0 6px;">January 2027</div>
-  <div style="font-style:italic;font-size:11px;opacity:.85;margin-bottom:8px;">"Golden memories all year long"</div>
-  <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
-    <span style="background:{accent};color:{bg};padding:3px 9px;border-radius:999px;
-     font-size:10px;font-weight:700;">Special day</span>
-    <span style="border:1px solid {ink};padding:2px 6px;border-radius:6px;font-size:10px;">Sun 12</span>
-    <span style="border:1px solid {accent};padding:2px 6px;border-radius:6px;font-size:10px;">Mon 14</span>
-  </div>
-</div>"""
-
-
-
-# ---------- SIGNED IN ----------
 salt = secret("PHONE_HASH_SALT")
 if not salt:
     st.error("Add PHONE_HASH_SALT to the app secrets.")
@@ -423,7 +416,7 @@ STEPS = {"photos": 1, "style": 2, "dates": 3, "preview": 4}
 
 def render_admin_dashboard():
     st.header("Sponsor Dashboard")
-    st.caption("Manage sponsor banners for **free** calendars. Stored permanently in Postgres.")
+    st.caption("Manage sponsor banners for free calendars. Stored permanently in Postgres.")
     cfg = load_sponsors()
 
     st.info("""**Banner size guide (A4 / A5 PDF):**
@@ -565,7 +558,7 @@ if ss.step == "photos":
                                    accept_multiple_files=True, key="direct_files") or []
         if uploads:
             total_mb = sum(f.size for f in uploads) / (1024 * 1024)
-            st.success(f"{len(uploads)} photo(s) selected — {total_mb:.1f} MB total.")
+            st.success(f"{len(uploads)} photo(s) selected - {total_mb:.1f} MB total.")
     else:
         for name in MONTHS:
             with st.expander(name):
@@ -575,7 +568,7 @@ if ss.step == "photos":
         total_files = sum(len(m) for m in by_month)
         if total_files:
             total_mb = sum(f.size for m in by_month for f in m) / (1024 * 1024)
-            st.success(f"{total_files} photo(s) selected — {total_mb:.1f} MB total.")
+            st.success(f"{total_files} photo(s) selected - {total_mb:.1f} MB total.")
 
     c1, c2 = st.columns(2)
     if c1.button("Back"):
@@ -599,7 +592,7 @@ if ss.step == "photos":
                 processed = []
                 for idx, f in enumerate(selected, start=1):
                     mb = f.size / (1024 * 1024)
-                    status_text.info(f"Processing photo {idx} of {n} — {f.name} ({mb:.1f} MB)")
+                    status_text.info(f"Processing photo {idx} of {n} - {f.name} ({mb:.1f} MB)")
                     processed.append(sanitize(f))
                     progress.progress(idx / n)
                 ss.photo_mode = "direct"
@@ -613,7 +606,7 @@ if ss.step == "photos":
                         idx += 1
                         mb = f.size / (1024 * 1024)
                         status_text.info(
-                            f"Processing photo {idx} of {n} — {MONTHS[m_idx-1]}: {f.name} ({mb:.1f} MB)")
+                            f"Processing photo {idx} of {n} - {MONTHS[m_idx-1]}: {f.name} ({mb:.1f} MB)")
                         month_processed.append(sanitize(f))
                         progress.progress(idx / n)
                     processed_months.append(month_processed)
@@ -670,7 +663,7 @@ if ss.step == "style":
     year = c1.selectbox("Year", [2027, 2028], key="w_year")
     country = c2.selectbox("Holidays for", list(COUNTRIES), key="w_country")
     size = c3.selectbox("Print size", ["A4", "A3", "A5"], key="w_size")
-    add_dates = st.checkbox("Add important dates (birthdays, anniversaries…)")
+    add_dates = st.checkbox("Add important dates (birthdays, anniversaries...)")
 
     c1, c2 = st.columns(2)
     if c1.button("Back"):
@@ -761,7 +754,6 @@ if ss.step == "preview":
                 raise
             st.error("Could not apply that change. Please try again.")
 
-    # ---- Coins Wallet & Download ----
     st.markdown("---")
     st.subheader("Your Coins Wallet")
     st.markdown(
@@ -859,7 +851,7 @@ if ss.step == "preview":
     pack = st.selectbox(
         "Choose a Coin Pack",
         PACKS,
-        format_func=lambda q: f"{q:,} Coins ({PACK_NAMES.get(q, 'Pack')}) — \u20b9{pack_price(q)}",
+        format_func=lambda q: f"{q:,} Coins ({PACK_NAMES.get(q, 'Pack')}) - \u20b9{pack_price(q)}",
         key="credit_pack",
     )
     amount = pack_price(pack)
