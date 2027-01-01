@@ -221,6 +221,64 @@ def current_email():
 def theme_card_html(name, colors):
     bg, ink, accent = colors
     return f"""
+
+# ---------- HERO + SIGN-IN ----------
+email = current_email()
+
+if not email:
+    # Hero card at the top
+    st.markdown(
+        '<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>'
+        "<em>Your photos. Your dates. A calendar made for you.</em></div>",
+        unsafe_allow_html=True,
+    )
+    st.write("")
+
+    # Sign-in options
+    st.subheader("Sign in to continue")
+    st.caption("Sign in to get 300 free Coins (3 Standard PDFs or 1 Clean PDF).")
+
+    if secret("auth") and st.button("Sign in with Google"):
+        st.login()
+
+    host, user, pw = secret("SMTP_HOST"), secret("SMTP_USER"), secret("SMTP_PASSWORD")
+    if host and user and pw:
+        address = st.text_input("Email", max_chars=120).strip()
+        try:
+            if st.button("Email me a code") and "@" in address:
+                auth.send_otp(address, host, int(secret("SMTP_PORT", 587)), user, pw,
+                              secret("SMTP_FROM", user))
+                ss.pending = address
+                st.success("Code sent. Check your inbox and spam.")
+        except ValueError as e:
+            st.error(str(e))
+        except OSError:
+            st.error("The email could not be sent. Please try again.")
+        if "pending" in ss:
+            code = st.text_input("6-digit code", max_chars=6)
+            if st.button("Verify and sign in"):
+                if auth.check_otp(ss.pending, code):
+                    ss.email = ss.pending
+                    ss.step = "photos"
+                    st.rerun()
+                st.error("Wrong or expired code.")
+    elif not secret("auth"):
+        st.error("Sign-in is not set up.")
+
+    # GET MY CALENDAR button
+    if st.button("GET MY CALENDAR"):
+        if current_email():
+            ss.step = "photos"
+            st.rerun()
+        else:
+            st.warning("Please sign in first, then click GET MY CALENDAR.")
+    st.stop()
+
+# If signed in, route to Photos (not hero)
+if ss.step in ("hero", "signin"):
+    ss.step = "photos"
+    st.rerun()
+
 <div style="background:{bg};border:2px solid {accent};border-radius:16px;padding:16px;
  min-height:190px;display:flex;flex-direction:column;justify-content:space-between;
  color:{ink};box-shadow:0 6px 18px #0004;margin-bottom:8px;">
@@ -244,62 +302,7 @@ def theme_card_html(name, colors):
 
 
 
-# ---------- SIGN-IN GATE ----------
-email = current_email()
-if not email:
-    st.subheader("Sign in to continue")
-    st.caption("Sign in to get 300 free Coins (enough for 3 Standard PDFs or 1 Clean PDF).")
-    if secret("auth") and st.button("Sign in with Google"):
-        st.login()
-
-    host, user, pw = secret("SMTP_HOST"), secret("SMTP_USER"), secret("SMTP_PASSWORD")
-    if host and user and pw:
-        address = st.text_input("Email", max_chars=120).strip()
-        try:
-            if st.button("Email me a code") and "@" in address:
-                auth.send_otp(address, host, int(secret("SMTP_PORT", 587)), user, pw,
-                              secret("SMTP_FROM", user))
-                ss.pending = address
-                st.success("Code sent. Check your inbox and spam.")
-        except ValueError as e:
-            st.error(str(e))
-        except OSError:
-            st.error("The email could not be sent. Please try again.")
-        if "pending" in ss:
-            code = st.text_input("6-digit code", max_chars=6)
-            if st.button("Verify and sign in"):
-                if auth.check_otp(ss.pending, code):
-                    ss.email = ss.pending
-                    st.rerun()
-                st.error("Wrong or expired code.")
-    elif not secret("auth"):
-        st.error("Sign-in is not set up.")
-
-    if st.button("Back"):
-        ss.step = "hero"
-        st.rerun()
-    st.stop()
-
-# ---------- HERO (first screen only) ----------
-if ss.step == "hero":
-    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
-    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
-                unsafe_allow_html=True)
-    st.write("")
-    if st.button("GET MY CALENDAR"):
-        if current_email():
-            ss.step = "photos"
-        else:
-            ss.step = "signin"
-        st.rerun()
-    st.stop()
-
-
 # ---------- SIGNED IN ----------
-if ss.step == "signin":
-    ss.step = "photos"
-    st.rerun()
-
 salt = secret("PHONE_HASH_SALT")
 if not salt:
     st.error("Add PHONE_HASH_SALT to the app secrets.")
