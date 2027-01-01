@@ -175,7 +175,7 @@ if not email:
     st.subheader("🪙 Sign in to get your Coins")
     st.caption("Sign in to get 300 free Coins (enough for 3 Standard PDFs or 1 Clean PDF).")
     if secret("auth") and st.button("Sign in with Google"):
-        st.login("google")
+        st.login()
 
     host, user, pw = secret("SMTP_HOST"), secret("SMTP_USER"), secret("SMTP_PASSWORD")
     if host and user and pw:
@@ -745,3 +745,4 @@ if ss.step == "preview":
                 else:
                     st.warning("Payment not received yet. Please try again shortly.")
     st.stop()
+
