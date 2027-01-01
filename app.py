@@ -251,6 +251,10 @@ def theme_card_html(name, colors):
   </div>
 </div>"""
 
+if ss.step == "signin":
+    ss.step = "photos"
+    st.rerun()
+
 # ---------- STEP 0: PUBLIC LANDING PAGE ----------
 if ss.step == "hero":
     st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
@@ -318,9 +322,6 @@ except auth.requests.RequestException:
 ADMIN_EMAIL = secret("ADMIN_EMAIL", "karmegtech@gmail.com")
 is_admin = email == ADMIN_EMAIL
 
-if ss.step == "signin":
-    ss.step = "photos"
-    st.rerun()
 
 if ss.step not in ("admin", "photos", "style", "dates", "create", "preview"):
     ss.step = "photos"
