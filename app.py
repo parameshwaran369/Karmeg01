@@ -172,8 +172,8 @@ if ss.step == "hero":
 # ---------- AUTH GATE ----------
 email = current_email()
 if not email:
-    st.subheader("Sign in to continue")
-    st.caption("Get 3 free credits with your account.")
+    st.subheader("🪙 Sign in to get your Coins")
+    st.caption("Sign in to get 300 free Coins (enough for 3 Standard PDFs or 1 Clean PDF).")
     if secret("auth") and st.button("Sign in with Google"):
         st.login("google")
 
