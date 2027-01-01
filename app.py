@@ -11,6 +11,7 @@ from pathlib import Path
 import pymupdf
 import requests
 import streamlit as st
+from PIL import Image as PILImage
 
 import payments
 import storage_and_auth as auth
@@ -217,8 +218,46 @@ def current_email():
         return st.user.email
     return ss.get("email", "")
 
-# ---------- STEP 0: HERO (landing page) ----------
+def theme_card_html(name, colors):
+    bg, ink, accent = colors
+    return f"""
+<div style="background:{bg};border:2px solid {accent};border-radius:16px;padding:16px;
+ min-height:190px;display:flex;flex-direction:column;justify-content:space-between;
+ color:{ink};box-shadow:0 6px 18px #0004;margin-bottom:8px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <div style="font-family:'Noto Serif',serif;font-weight:700;font-size:15px;color:{accent};">{name}</div>
+    <div style="display:flex;gap:5px;">
+      <span style="width:14px;height:14px;border-radius:50%;background:{bg};border:1px solid {ink};display:inline-block;"></span>
+      <span style="width:14px;height:14px;border-radius:50%;background:{ink};display:inline-block;"></span>
+      <span style="width:14px;height:14px;border-radius:50%;background:{accent};display:inline-block;"></span>
+    </div>
+  </div>
+  <div style="font-family:'Noto Serif',serif;font-size:22px;font-weight:700;margin:10px 0 6px;">January 2027</div>
+  <div style="font-style:italic;font-size:11px;opacity:.85;margin-bottom:8px;">"Golden memories all year long"</div>
+  <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+    <span style="background:{accent};color:{bg};padding:3px 9px;border-radius:999px;
+     font-size:10px;font-weight:700;">Special day</span>
+    <span style="border:1px solid {ink};padding:2px 6px;border-radius:6px;font-size:10px;">Sun 12</span>
+    <span style="border:1px solid {accent};padding:2px 6px;border-radius:6px;font-size:10px;">Mon 14</span>
+  </div>
+</div>"""
 
+# ---------- HERO (first screen only) ----------
+if ss.step == "hero":
+    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
+    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
+                unsafe_allow_html=True)
+    st.write("")
+    if st.button("GET MY CALENDAR"):
+        if current_email():
+            ss.step = "photos"
+        else:
+            ss.step = "signin"
+        st.rerun()
+    st.stop()
+
+# ---------- SIGN-IN GATE ----------
+email = current_email()
 if not email:
     st.subheader("Sign in to continue")
     st.caption("Sign in to get 300 free Coins (enough for 3 Standard PDFs or 1 Clean PDF).")
@@ -253,28 +292,11 @@ if not email:
         st.rerun()
     st.stop()
 
-
+# ---------- SIGNED IN ----------
 if ss.step == "signin":
     ss.step = "photos"
     st.rerun()
 
-if ss.step == "hero":
-    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
-    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
-                unsafe_allow_html=True)
-    st.write("")
-    if st.button("GET MY CALENDAR"):
-        if current_email():
-            ss.step = "photos"
-        else:
-            ss.step = "signin"
-        st.rerun()
-    st.stop()
-
-
-# ---------- AUTH GATE ----------
-email = current_email()
-# ---------- SIGNED IN ----------
 salt = secret("PHONE_HASH_SALT")
 if not salt:
     st.error("Add PHONE_HASH_SALT to the app secrets.")
@@ -294,12 +316,12 @@ if ss.step not in ("admin", "photos", "style", "dates", "create", "preview"):
     ss.step = "photos"
 
 with st.sidebar:
-    st.write(f"✅ {email}")
+    st.write(f"Account: {email}")
     st.markdown(
         f"<div style='background:#10263B;border:1px solid #B8862B;border-radius:10px;"
         f"padding:10px 14px;margin:8px 0;'>"
         f"<div style='font-size:11px;color:#B0A99A;letter-spacing:.5px;'>COIN BALANCE</div>"
-        f"<div style='font-size:20px;font-weight:800;color:#FFD27A;'>\U0001FA99 {left:,} Coins</div>"
+        f"<div style='font-size:20px;font-weight:800;color:#FFD27A;'>{left:,} Coins</div>"
         f"</div>",
         unsafe_allow_html=True,
     )
@@ -434,7 +456,6 @@ def render_admin_dashboard():
         if not _pg_available():
             st.error("DATABASE_URL not configured in secrets.")
         else:
-            from PIL import Image as PILImage
             conn = _pg_conn()
             try:
                 with conn.cursor() as cur:
@@ -744,11 +765,11 @@ if ss.step == "preview":
         f"<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;'>"
         f"<div>"
         f"<div style='font-size:11px;color:#B0A99A;text-transform:uppercase;letter-spacing:1.2px;'>Available Balance</div>"
-        f"<div style='font-size:30px;font-weight:900;color:#FFD27A;line-height:1.2;'>\U0001FA99 {left:,} Coins</div>"
+        f"<div style='font-size:30px;font-weight:900;color:#FFD27A;line-height:1.2;'>{left:,} Coins</div>"
         f"</div>"
         f"<div style='text-align:right;font-size:12px;color:#B0A99A;line-height:1.6;'>"
-        f"<div>Standard PDF: <b style='color:#F1EADF;'>\U0001FA99 {COST_BRANDED}</b> (\u20b9{pack_price(COST_BRANDED)})</div>"
-        f"<div>Clean PDF: <b style='color:#F1EADF;'>\U0001FA99 {COST_CLEAN}</b> (\u20b9{pack_price(COST_CLEAN)})</div>"
+        f"<div>Standard PDF: <b style='color:#F1EADF;'>{COST_BRANDED}</b> Coins (\u20b9{pack_price(COST_BRANDED)})</div>"
+        f"<div>Clean PDF: <b style='color:#F1EADF;'>{COST_CLEAN}</b> Coins (\u20b9{pack_price(COST_CLEAN)})</div>"
         f"<div>Exchange rate: <b>100 Coins = \u20b9{CREDIT_INR_BASE}</b></div>"
         f"</div>"
         f"</div></div>",
@@ -758,7 +779,7 @@ if ss.step == "preview":
     d1, d2 = st.columns(2)
     with d1:
         st.markdown("#### Standard PDF")
-        st.caption(f"Includes sponsor/brand footer. Costs \U0001FA99 **{COST_BRANDED} Coins** (\u20b9{pack_price(COST_BRANDED)}).")
+        st.caption(f"Includes sponsor/brand footer. Costs **{COST_BRANDED} Coins** (\u20b9{pack_price(COST_BRANDED)}).")
         if ss.get("unlocked_branded"):
             st.download_button(
                 "Download Standard PDF",
@@ -787,7 +808,7 @@ if ss.step == "preview":
 
     with d2:
         st.markdown("#### Clean PDF (No Branding)")
-        st.caption(f"No watermark or sponsor footer. Costs \U0001FA99 **{COST_CLEAN} Coins** (\u20b9{pack_price(COST_CLEAN)}).")
+        st.caption(f"No watermark or sponsor footer. Costs **{COST_CLEAN} Coins** (\u20b9{pack_price(COST_CLEAN)}).")
         if ss.get("unlocked_clean"):
             st.download_button(
                 "Download Clean PDF",
@@ -832,7 +853,7 @@ if ss.step == "preview":
     pack = st.selectbox(
         "Choose a Coin Pack",
         PACKS,
-        format_func=lambda q: f"\U0001FA99 {q:,} Coins ({PACK_NAMES.get(q, 'Pack')}) — \u20b9{pack_price(q)}",
+        format_func=lambda q: f"{q:,} Coins ({PACK_NAMES.get(q, 'Pack')}) — \u20b9{pack_price(q)}",
         key="credit_pack",
     )
     amount = pack_price(pack)
