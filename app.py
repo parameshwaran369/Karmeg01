@@ -227,48 +227,6 @@ def current_email():
         return st.user.email
     return ss.get("email", "")
 
-def theme_card_html(name, colors):
-    bg, ink, accent = colors
-    return f"""
-<div style="background:{bg};border:2px solid {accent};border-radius:16px;padding:16px;
- min-height:190px;display:flex;flex-direction:column;justify-content:space-between;
- color:{ink};box-shadow:0 6px 18px #0004;margin-bottom:8px;">
-  <div style="display:flex;justify-content:space-between;align-items:center;">
-    <div style="font-family:'Noto Serif',serif;font-weight:700;font-size:15px;color:{accent};">{name}</div>
-    <div style="display:flex;gap:5px;">
-      <span style="width:14px;height:14px;border-radius:50%;background:{bg};border:1px solid {ink};display:inline-block;"></span>
-      <span style="width:14px;height:14px;border-radius:50%;background:{ink};display:inline-block;"></span>
-      <span style="width:14px;height:14px;border-radius:50%;background:{accent};display:inline-block;"></span>
-    </div>
-  </div>
-  <div style="font-family:'Noto Serif',serif;font-size:22px;font-weight:700;margin:10px 0 6px;">January 2027</div>
-  <div style="font-style:italic;font-size:11px;opacity:.85;margin-bottom:8px;">"Golden memories all year long"</div>
-  <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
-    <span style="background:{accent};color:{bg};padding:3px 9px;border-radius:999px;
-     font-size:10px;font-weight:700;">Special day</span>
-    <span style="border:1px solid {ink};padding:2px 6px;border-radius:6px;font-size:10px;">Sun 12</span>
-    <span style="border:1px solid {accent};padding:2px 6px;border-radius:6px;font-size:10px;">Mon 14</span>
-  </div>
-</div>"""
-
-# After sign-in, always land on Photos (admin uses sidebar for dashboard)
-if ss.step == "signin":
-    ss.step = "photos"
-    st.rerun()
-
-if ss.step == "hero":
-    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
-    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
-                unsafe_allow_html=True)
-    st.write("")
-    if st.button("GET MY CALENDAR"):
-        if current_email():
-            ss.step = "photos"
-        else:
-            ss.step = "signin"
-        st.rerun()
-    st.stop()
-
 # ---------- AUTH GATE ----------
 email = current_email()
 if not email:
@@ -304,6 +262,54 @@ if not email:
         ss.step = "hero"
         st.rerun()
     st.stop()
+
+
+if ss.step == "signin":
+    ss.step = "photos"
+    st.rerun()
+
+if ss.step == "hero":
+    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
+    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
+                unsafe_allow_html=True)
+    st.write("")
+    if st.button("GET MY CALENDAR"):
+        if current_email():
+            ss.step = "photos"
+        else:
+            ss.step = "signin"
+        st.rerun()
+    st.stop()
+def theme_card_html(name, colors):
+    bg, ink, accent = colors
+    return f"""
+<div style="background:{bg};border:2px solid {accent};border-radius:16px;padding:16px;
+ min-height:190px;display:flex;flex-direction:column;justify-content:space-between;
+ color:{ink};box-shadow:0 6px 18px #0004;margin-bottom:8px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <div style="font-family:'Noto Serif',serif;font-weight:700;font-size:15px;color:{accent};">{name}</div>
+    <div style="display:flex;gap:5px;">
+      <span style="width:14px;height:14px;border-radius:50%;background:{bg};border:1px solid {ink};display:inline-block;"></span>
+      <span style="width:14px;height:14px;border-radius:50%;background:{ink};display:inline-block;"></span>
+      <span style="width:14px;height:14px;border-radius:50%;background:{accent};display:inline-block;"></span>
+    </div>
+  </div>
+  <div style="font-family:'Noto Serif',serif;font-size:22px;font-weight:700;margin:10px 0 6px;">January 2027</div>
+  <div style="font-style:italic;font-size:11px;opacity:.85;margin-bottom:8px;">"Golden memories all year long"</div>
+  <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+    <span style="background:{accent};color:{bg};padding:3px 9px;border-radius:999px;
+     font-size:10px;font-weight:700;">Special day</span>
+    <span style="border:1px solid {ink};padding:2px 6px;border-radius:6px;font-size:10px;">Sun 12</span>
+    <span style="border:1px solid {accent};padding:2px 6px;border-radius:6px;font-size:10px;">Mon 14</span>
+  </div>
+</div>"""
+
+# After sign-in, always land on Photos (admin uses sidebar for dashboard)
+if ss.step == "signin":
+    ss.step = "photos"
+    st.rerun()
+
+
 
 # ---------- SIGNED IN ----------
 salt = secret("PHONE_HASH_SALT")
