@@ -218,21 +218,7 @@ def current_email():
     return ss.get("email", "")
 
 # ---------- STEP 0: HERO (landing page) ----------
-if ss.step == "hero":
-    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
-    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
-                unsafe_allow_html=True)
-    st.write("")
-    if st.button("GET MY CALENDAR"):
-        if current_email():
-            ss.step = "photos"
-        else:
-            ss.step = "signin"
-        st.rerun()
-    st.stop()
 
-# ---------- AUTH GATE ----------
-email = current_email()
 if not email:
     st.subheader("Sign in to continue")
     st.caption("Sign in to get 300 free Coins (enough for 3 Standard PDFs or 1 Clean PDF).")
@@ -267,10 +253,28 @@ if not email:
         st.rerun()
     st.stop()
 
-# ---------- SIGNED IN ----------
+
 if ss.step == "signin":
     ss.step = "photos"
     st.rerun()
+
+if ss.step == "hero":
+    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
+    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
+                unsafe_allow_html=True)
+    st.write("")
+    if st.button("GET MY CALENDAR"):
+        if current_email():
+            ss.step = "photos"
+        else:
+            ss.step = "signin"
+        st.rerun()
+    st.stop()
+
+
+# ---------- AUTH GATE ----------
+email = current_email()
+# ---------- SIGNED IN ----------
 salt = secret("PHONE_HASH_SALT")
 if not salt:
     st.error("Add PHONE_HASH_SALT to the app secrets.")
