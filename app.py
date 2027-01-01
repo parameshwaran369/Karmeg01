@@ -319,11 +319,7 @@ ADMIN_EMAIL = secret("ADMIN_EMAIL", "karmegtech@gmail.com")
 is_admin = email == ADMIN_EMAIL
 
 if ss.step == "signin":
-    if is_admin and not ss.get("admin_seen"):
-        ss.admin_seen = True
-        ss.step = "admin"
-    else:
-        ss.step = "photos"
+    ss.step = "photos"
     st.rerun()
 
 if ss.step not in ("admin", "photos", "style", "dates", "create", "preview"):
@@ -577,12 +573,12 @@ if ss.step == "photos":
                      ["Direct upload", "Month-wise upload"], key="pmode")
     uploads, by_month = [], []
     if pmode == "Direct upload":
-        uploads = st.file_uploader("Upload 1 to 60 photos, up to 50 MB each", TYPES,
-                                   accept_multiple_files=True, key="direct_files") or []
+        uploads = st.file_uploader(
+            "Upload 1 to 60 photos, up to 50 MB each", TYPES,
+            accept_multiple_files=True, key="direct_files") or []
         if uploads:
             total_mb = sum(f.size for f in uploads) / (1024 * 1024)
-            st.info(f"?? {len(uploads)} photo(s) selected ? {total_mb:.1f} MB total. "
-                    f"Ready to process when you click Continue.")
+            st.success(f"{len(uploads)} photo(s) selected ? {total_mb:.1f} MB total.")
     else:
         for name in MONTHS:
             with st.expander(name):
@@ -592,12 +588,12 @@ if ss.step == "photos":
         total_files = sum(len(m) for m in by_month)
         if total_files:
             total_mb = sum(f.size for m in by_month for f in m) / (1024 * 1024)
-            st.info(f"?? {total_files} photo(s) selected ? {total_mb:.1f} MB total.")
+            st.success(f"{total_files} photo(s) selected ? {total_mb:.1f} MB total.")
 
     c1, c2 = st.columns(2)
-    if c1.button("? Back"):
+    if c1.button("Back"):
         go("hero")
-    if c2.button("Continue ?"):
+    if c2.button("Continue"):
         try:
             selected = uploads if pmode == "Direct upload" else [f for m in by_month for f in m]
             if pmode == "Direct upload":
@@ -608,22 +604,43 @@ if ss.step == "photos":
                 if any(len(m) > 5 for m in by_month) or not 1 <= total <= 60:
                     raise ValueError("Add at least one photo, at most 5 per month and 60 in total.")
 
-            # Progress while sanitizing (upload / processing feedback)
-            status = st.empty()
-            bar = st.progress(0)
+            # Upload / processing status
+            status_text = st.empty()
+            progress = st.progress(0)
             n = len(selected)
-            for idx, f in enumerate(selected, start=1):
-                status.info(f"? Processing photo {idx} of {n} ? {f.name}")
-                bar.progress(idx / n)
-            status.empty()
-            bar.empty()
+            processed = []
 
             if pmode == "Direct upload":
+                for idx, f in enumerate(selected, start=1):
+                    mb = f.size / (1024 * 1024)
+                    status_text.info(
+                        f"Uploading and processing photo {idx} of {n} ? {f.name} ({mb:.1f} MB)")
+                    processed.append(sanitize(f))
+                    progress.progress(idx / n)
+
                 ss.photo_mode = "direct"
-                ss.photos = [sanitize(f) for f in uploads]
+                ss.photos = processed
             else:
+                processed_months = []
+                idx = 0
+                for m_idx, mfiles in enumerate(by_month, start=1):
+                    month_processed = []
+                    for f in mfiles:
+                        idx += 1
+                        mb = f.size / (1024 * 1024)
+                        status_text.info(
+                            f"Uploading and processing photo {idx} of {n} ? "
+                            f"{MONTHS[m_idx-1]}: {f.name} ({mb:.1f} MB)")
+                        month_processed.append(sanitize(f))
+                        progress.progress(idx / n)
+                    processed_months.append(month_processed)
+
                 ss.photo_mode = "month"
-                ss.photos = [[sanitize(f) for f in m] for m in by_month]
+                ss.photos = processed_months
+
+            status_text.success(f"All {n} photo(s) processed.")
+            progress.progress(1.0)
+            time.sleep(0.4)
             go("style")
         except ValueError as e:
             st.error(str(e))
