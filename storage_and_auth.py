@@ -1,4 +1,4 @@
-import hashlib, hmac, secrets, smtplib, threading, time
+﻿import hashlib, hmac, secrets, smtplib, threading, time
 from email.message import EmailMessage
 import requests
 import streamlit as st
@@ -25,12 +25,31 @@ def _redis(url, token, *cmd):
     r.raise_for_status()
     return r.json()["result"]
 
+def _db_url():
+    try:
+        return st.secrets.get("DATABASE_URL", "") or ""
+    except Exception:
+        return ""
+
 def change_used(uid, step, url="", token=""):
-    """Atomically adds step (1, 0 or -1) and returns the number of calendars used."""
-    if url and token:
-        if step == 0:
-            return int(_redis(url, token, "GET", f"used:{uid}") or 0)
-        return int(_redis(url, token, "INCRBY", f"used:{uid}", step))
+    """Atomically adds step to credits.used. Uses Postgres if DATABASE_URL set, else memory."""
+    db_url = _db_url()
+    if db_url:
+        import psycopg2
+        conn = psycopg2.connect(db_url)
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "insert into credits (uid, used) values (%s, %s) "
+                    "on conflict (uid) do update set used = credits.used + %s "
+                    "returning used",
+                    (uid, step, step),
+                )
+                used = cur.fetchone()[0]
+                conn.commit()
+                return int(used)
+        finally:
+            conn.close()
     m = _mem()
     with m["lock"]:
         m["used"][uid] = m["used"].get(uid, 0) + step
