@@ -242,19 +242,7 @@ def theme_card_html(name, colors):
   </div>
 </div>"""
 
-# ---------- HERO (first screen only) ----------
-if ss.step == "hero":
-    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
-    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
-                unsafe_allow_html=True)
-    st.write("")
-    if st.button("GET MY CALENDAR"):
-        if current_email():
-            ss.step = "photos"
-        else:
-            ss.step = "signin"
-        st.rerun()
-    st.stop()
+
 
 # ---------- SIGN-IN GATE ----------
 email = current_email()
@@ -291,6 +279,21 @@ if not email:
         ss.step = "hero"
         st.rerun()
     st.stop()
+
+# ---------- HERO (first screen only) ----------
+if ss.step == "hero":
+    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
+    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
+                unsafe_allow_html=True)
+    st.write("")
+    if st.button("GET MY CALENDAR"):
+        if current_email():
+            ss.step = "photos"
+        else:
+            ss.step = "signin"
+        st.rerun()
+    st.stop()
+
 
 # ---------- SIGNED IN ----------
 if ss.step == "signin":
