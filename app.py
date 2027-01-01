@@ -1,5 +1,8 @@
-import calendar
+﻿import calendar
+import inspect
+import json
 from datetime import date
+from pathlib import Path
 import pymupdf
 import streamlit as st
 
@@ -15,15 +18,16 @@ st.markdown("""<style>
 .stApp{background:#0A1B2A;color:#F1EADF;font-family:Roboto,sans-serif}
 h1,h2,h3{font-family:'Noto Serif',serif!important}
 h1,h2,h3,label,p,summary{color:#F1EADF!important}
-.hero{min-height:68vh;border-radius:22px;display:flex;flex-direction:column;
- align-items:center;justify-content:center;gap:28px;text-align:center;
+.hero{min-height:54vh;border-radius:22px;display:flex;flex-direction:column;
+ align-items:center;justify-content:center;gap:22px;text-align:center;
  background:radial-gradient(circle at 12% 9%,#E5A93C 0 7px,transparent 8px),
  radial-gradient(circle at 85% 88%,#FFC65C 0 6px,transparent 7px),
  radial-gradient(circle at 22% 93%,#E5A93C 0 4px,transparent 5px),
  radial-gradient(circle at 70% 7%,#FFD97A 0 4px,transparent 5px),
  linear-gradient(150deg,#FBE0A0 0%,#C9A368 25%,#57503F 62%,#262A33 100%)}
-.hero b{font:900 clamp(36px,11vw,58px)/1.3 Roboto,sans-serif;color:#FFD27A;
+.hero b{font:900 clamp(36px,10vw,56px)/1.3 Roboto,sans-serif;color:#FFD27A;
  text-shadow:0 3px 10px #0008}
+.hero em{font:italic 400 15px/1.4 'Noto Serif',serif;color:#FFF3D6;opacity:.92}
 .stButton button,.stDownloadButton button,.stLinkButton a,.stFormSubmitButton button{
  width:100%;min-height:50px;border-radius:999px;border:0;
  background:linear-gradient(#FFE29A,#F5A93F)}
@@ -44,11 +48,77 @@ ss.setdefault("step", "hero")
 BRAND = secret("BRAND_NAME", "Your Brand Name")
 MONTHS = list(calendar.month_name)[1:]
 TYPES = ["jpg", "jpeg", "png", "webp"]
+BANNER_TYPES = ["png", "jpg", "jpeg"]
 TRENDING = [
     "Warm Autumn", "Minimal Nordic", "Golden Hour", "Ocean Breeze",
     "Botanical Green", "Pastel Dreams", "Midnight Blue", "Vintage Sepia",
     "Earth Tones", "Festive Gold", "Soft Watercolor", "Bold Geometric",
 ]
+TRENDING_MAP = {
+    "Warm Autumn": "Warm Festive Gold",
+    "Minimal Nordic": "Minimalist White",
+    "Golden Hour": "Warm Festive Gold",
+    "Ocean Breeze": "Minimalist White",
+    "Botanical Green": "Floral Pastel",
+    "Pastel Dreams": "Floral Pastel",
+    "Midnight Blue": "Dark Luxury",
+    "Vintage Sepia": "Vintage Kraft",
+    "Earth Tones": "Vintage Kraft",
+    "Festive Gold": "Warm Festive Gold",
+    "Soft Watercolor": "Floral Pastel",
+    "Bold Geometric": "Minimalist White",
+}
+
+# ---- Credit pricing ----
+CREDIT_INR_BASE = 33
+CREDIT_BLOCK = 100          # 100 credits = ?33
+FREE_CREDITS = 300          # 3 free branded calendars OR 1 free clean calendar
+COST_BRANDED = 100          # 100 credits = ?33 (with branding)
+COST_CLEAN = 300            # 300 credits = ?99 (without branding)
+PACKS = [100, 300, 600, 1200]
+def pack_price(q):
+    return q * CREDIT_INR_BASE // CREDIT_BLOCK
+CREDIT_INR = 33
+
+BASE_DIR = Path(__file__).parent
+SPONSOR_FILE = BASE_DIR / "sponsors.json"
+SPONSOR_DIR = BASE_DIR / "sponsor_banners"
+
+def load_sponsors():
+    if SPONSOR_FILE.exists():
+        try:
+            data = json.loads(SPONSOR_FILE.read_text())
+            data.setdefault("mode", "direct")
+            data.setdefault("show", True)
+            return data
+        except Exception:
+            pass
+    return {"mode": "direct", "show": True}
+
+def save_sponsors(data):
+    SPONSOR_FILE.write_text(json.dumps(data, indent=2))
+
+def _banner_files(folder):
+    if not folder.exists():
+        return []
+    return sorted(p for p in folder.iterdir()
+                  if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg"))
+
+def direct_banners():
+    return [str(p) for p in _banner_files(SPONSOR_DIR / "direct")]
+
+def monthly_banners():
+    return [[str(p) for p in _banner_files(SPONSOR_DIR / f"month_{m:02d}")]
+            for m in range(1, 13)]
+
+def _clear_folder(folder):
+    if folder.exists():
+        for p in folder.iterdir():
+            if p.is_file():
+                try:
+                    p.unlink()
+                except Exception:
+                    pass
 
 def sign_out():
     google = getattr(st.user, "is_logged_in", False)
@@ -56,18 +126,57 @@ def sign_out():
     if google:
         st.logout()
 
-# ---------- Auth gate ----------
-email = ""
-if getattr(st.user, "is_logged_in", False):
-    if st.user.get("email_verified"):
-        email = st.user.email
-else:
-    email = ss.get("email", "")
+def current_email():
+    if getattr(st.user, "is_logged_in", False) and st.user.get("email_verified"):
+        return st.user.email
+    return ss.get("email", "")
 
+def theme_card_html(name, colors):
+    bg, ink, accent = colors
+    return f"""
+<div style="background:{bg};border:2px solid {accent};border-radius:16px;padding:16px;
+ min-height:190px;display:flex;flex-direction:column;justify-content:space-between;
+ color:{ink};box-shadow:0 6px 18px #0004;margin-bottom:8px;">
+  <div style="display:flex;justify-content:space-between;align-items:center;">
+    <div style="font-family:'Noto Serif',serif;font-weight:700;font-size:15px;color:{accent};">{name}</div>
+    <div style="display:flex;gap:5px;">
+      <span style="width:14px;height:14px;border-radius:50%;background:{bg};border:1px solid {ink};display:inline-block;"></span>
+      <span style="width:14px;height:14px;border-radius:50%;background:{ink};display:inline-block;"></span>
+      <span style="width:14px;height:14px;border-radius:50%;background:{accent};display:inline-block;"></span>
+    </div>
+  </div>
+  <div style="font-family:'Noto Serif',serif;font-size:22px;font-weight:700;margin:10px 0 6px;">January 2027</div>
+  <div style="font-style:italic;font-size:11px;opacity:.85;margin-bottom:8px;">"Golden memories all year long"</div>
+  <div style="display:flex;gap:5px;flex-wrap:wrap;align-items:center;">
+    <span style="background:{accent};color:{bg};padding:3px 9px;border-radius:999px;
+     font-size:10px;font-weight:700;">Special day</span>
+    <span style="border:1px solid {ink};padding:2px 6px;border-radius:6px;font-size:10px;">Sun 12</span>
+    <span style="border:1px solid {accent};padding:2px 6px;border-radius:6px;font-size:10px;">Mon 14</span>
+  </div>
+</div>"""
+
+# ---------- STEP 0: PUBLIC LANDING PAGE ----------
+if ss.step == "hero":
+    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>
+    <em>Your photos. Your dates. A calendar made for you.</em></div>""",
+                unsafe_allow_html=True)
+    st.write("")
+    if st.button("GET MY CALENDAR"):
+        if current_email():
+            ss.step = "photos"
+        else:
+            ss.step = "signin"
+        st.rerun()
+    st.stop()
+
+# ---------- AUTH GATE ----------
+email = current_email()
 if not email:
-    st.subheader("Welcome. Sign in to get 3 free calendars")
+    st.subheader("Sign in to continue")
+    st.caption("Get 3 free credits with your account.")
     if secret("auth") and st.button("Sign in with Google"):
         st.login("google")
+
     host, user, pw = secret("SMTP_HOST"), secret("SMTP_USER"), secret("SMTP_PASSWORD")
     if host and user and pw:
         address = st.text_input("Email", max_chars=120).strip()
@@ -90,52 +199,105 @@ if not email:
                 st.error("Wrong or expired code.")
     elif not secret("auth"):
         st.error("Sign-in is not set up. Add [auth] or SMTP secrets.")
+
+    if st.button("← Back"):
+        ss.step = "hero"
+        st.rerun()
     st.stop()
 
+# ---------- SIGNED IN ----------
 salt = secret("PHONE_HASH_SALT")
 if not salt:
     st.error("Add PHONE_HASH_SALT to the app secrets.")
     st.stop()
+
 uid = auth.user_id(email, salt)
 redis = (secret("UPSTASH_REDIS_REST_URL"), secret("UPSTASH_REDIS_REST_TOKEN"))
 try:
-    left = max(0, auth.FREE - auth.change_used(uid, 0, *redis))
+    left = FREE_CREDITS - auth.change_used(uid, 0, *redis)
 except auth.requests.RequestException:
-    st.error("Could not check your free credits. Please try again.")
+    st.error("Could not check your credits. Please try again.")
     st.stop()
-st.write(f"✅ {email}: {left} of {auth.FREE} free calendars left")
-if st.button("Sign out"):
-    sign_out()
+
+ADMIN_EMAIL = secret("ADMIN_EMAIL", "karmegtech@gmail.com")
+is_admin = email == ADMIN_EMAIL
+
+if ss.step == "signin":
+    if is_admin and not ss.get("admin_seen"):
+        ss.admin_seen = True
+        ss.step = "admin"
+    else:
+        ss.step = "photos"
     st.rerun()
 
-# ---------- Helpers ----------
+if ss.step not in ("admin", "photos", "style", "dates", "create", "preview"):
+    ss.step = "photos"
+
+with st.sidebar:
+    st.write(f"✅ {email}")
+    st.markdown(
+        f"<div style='background:#10263B;border:1px solid #B8862B;border-radius:10px;"
+        f"padding:10px 14px;margin:8px 0;'>"
+        f"<div style='font-size:11px;color:#B0A99A;letter-spacing:.5px;'>COIN BALANCE</div>"
+        f"<div style='font-size:20px;font-weight:800;color:#FFD27A;'>\U0001FA99 {left:,} Coins</div>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+    if is_admin:
+        st.markdown("### 🔧 Admin")
+        if st.button("Sponsor Dashboard", use_container_width=True):
+            ss.step = "admin"
+            st.rerun()
+        if st.button("← Back to App", use_container_width=True):
+            ss.step = "photos"
+            st.rerun()
+    st.divider()
+    if st.button("Sign out", use_container_width=True):
+        sign_out()
+        st.rerun()
+
+# ---------- HELPERS ----------
 def go(step):
     ss.step = step
     st.rerun()
 
 def render():
-    ss.free = build_pdf(**ss.cal, brand=BRAND, watermark=True)
+    cfg = load_sponsors()
+    args = {}
+    sig = inspect.signature(build_pdf).parameters
+    if cfg.get("show", True) and "sponsor_direct" in sig:
+        args["sponsor_direct"] = direct_banners()
+        args["sponsor_monthly"] = monthly_banners()
+        args["sponsor_mode"] = cfg.get("mode", "direct")
+    ss.free = build_pdf(**ss.cal, brand=BRAND, watermark=True, **args)
     with pymupdf.open(stream=ss.free, filetype="pdf") as doc:
         ss.previews = [p.get_pixmap(dpi=70).tobytes("png") for p in doc]
-    for key in ("paid", "link", "clean"):
-        ss.pop(key, None)
+    if ss.get("unlocked_clean"):
+        ss.clean = build_pdf(**ss.cal, watermark=False)
 
 def closest_theme(typed, fallback):
-    """Map free-text theme to the closest key in THEMES."""
     typed = (typed or "").strip()
     if not typed:
         return fallback
+    if typed in TRENDING_MAP:
+        return TRENDING_MAP[typed]
     low = typed.lower()
     for t in THEMES:
         if t.lower() in low or low in t.lower():
             return t
     try:
-        new = revise([], fallback, list(THEMES),
-                     f"Pick the single closest theme to: {typed}",
-                     secret("GEMINI_API_KEY"),
-                     secret("GEMINI_MODEL", "gemini-3.5-flash-lite"))
-        if new.theme in THEMES:
-            return new.theme
+        import google.generativeai as genai
+        genai.configure(api_key=secret("GEMINI_API_KEY"))
+        model = genai.GenerativeModel(secret("GEMINI_MODEL", "gemini-3.5-flash-lite"))
+        prompt = (f"Which theme best matches: '{typed}'? "
+                  f"Reply with ONLY the theme name from this list: {list(THEMES)}")
+        resp = model.generate_content(prompt).text.strip()
+        for t in THEMES:
+            if t.lower() == resp.lower():
+                return t
+        for t in THEMES:
+            if t.lower() in resp.lower() or resp.lower() in t.lower():
+                return t
     except Exception:
         pass
     return fallback
@@ -143,11 +305,7 @@ def closest_theme(typed, fallback):
 def create_calendar(theme_key):
     note = ss.get("note", "")
     key, model = secret("GEMINI_API_KEY"), secret("GEMINI_MODEL", "gemini-3.5-flash-lite")
-    spent = done = False
     try:
-        spent = True
-        if auth.change_used(uid, 1, *redis) > auth.FREE:
-            raise ValueError("You have used all 3 free calendars.")
         if ss.photo_mode == "direct":
             clean = ss.photos
             order, captions, ai = plan([t for _, t in clean], key, model, True, note)
@@ -164,39 +322,138 @@ def create_calendar(theme_key):
         ss.cal = dict(months=months, captions=list(captions), year=ss.year,
                       country=ss.country, theme=theme_key, size=ss.size,
                       specials=dict(ss.specials), fit=[False] * 12)
+        ss.pop("unlocked_branded", None)
+        ss.pop("unlocked_clean", None)
+        ss.pop("clean", None)
         render()
-        done = True
+        ss.flash = not ai
+        go("preview")
     except ValueError as e:
         st.error(str(e))
     except auth.requests.RequestException:
-        st.error("Could not check your free credits. Please try again.")
-    finally:
-        if spent and not done:
-            auth.change_used(uid, -1, *redis)
-    if done:
-        ss.flash = not ai
-        go("preview")
+        st.error("Could not reach the credit service. Please try again.")
+    except Exception:
+        st.error("Could not create the calendar. Please try again.")
 
-STEPS = {"hero": 0, "photos": 1, "style": 2, "dates": 3, "preview": 4}
+def render_admin_dashboard():
+    st.header("🔧 Sponsor Dashboard")
+    st.caption("Manage the sponsor banners shown at the bottom of **free** calendars. "
+               "Paid PDFs are always clean.")
+    cfg = load_sponsors()
 
-# ---------- Step 0: Hero ----------
-if ss.step == "hero":
-    st.markdown("""<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b></div>""",
-                unsafe_allow_html=True)
-    if st.button("GET MY CALENDAR"):
-        go("photos")
+    st.info("""**Banner size guide (A4 / A5 PDF):**
+
+- Usable footer area (A4): **182 mm × 50 mm** (aspect ≈ **3.64 : 1**)
+- At 300 DPI: **~2150 × 590 px** (full-bleed: **2480 × 661 px**)
+- Square QR / logo works up to **50 × 50 mm** (~590 × 590 px)
+- On A5, layout scales cleanly to 71% (sponsor area 129 × 35 mm)
+- Footer background is `#0B1622` — transparent PNGs blend nicely.""")
+
+    mode_choice = st.radio(
+        "How do you want to add sponsor banners?",
+        ["Direct upload", "Month-wise upload"],
+        index=0 if cfg.get("mode", "direct") == "direct" else 1,
+        key="sponsor_upload_mode",
+    )
+    mode_key = "direct" if mode_choice == "Direct upload" else "monthwise"
+
+    with st.form(f"sponsor_upload_form_{mode_key}", clear_on_submit=True):
+        direct_files = []
+        monthly_files = []
+        if mode_key == "direct":
+            direct_files = st.file_uploader(
+                "Upload 1 to 12 banners (PNG/JPG) — 1–4 shown side-by-side; 5+ spread across months",
+                BANNER_TYPES, accept_multiple_files=True, key="sp_direct_files") or []
+        else:
+            for i, name in enumerate(MONTHS, start=1):
+                with st.expander(name):
+                    monthly_files.append(st.file_uploader(
+                        f"Up to 4 banners for {name}", BANNER_TYPES,
+                        accept_multiple_files=True, key=f"sp_m_{i}") or [])
+        show = st.checkbox("Show sponsor banners on free versions",
+                           cfg.get("show", True), key="sp_show")
+        save = st.form_submit_button("Save sponsor banners")
+
+    if save:
+        if mode_key == "direct":
+            if direct_files and len(direct_files) > 12:
+                st.error("Please upload at most 12 banners.")
+            else:
+                if direct_files:
+                    folder = SPONSOR_DIR / "direct"
+                    _clear_folder(folder)
+                    folder.mkdir(parents=True, exist_ok=True)
+                    for idx, f in enumerate(direct_files, start=1):
+                        ext = Path(f.name).suffix.lower() or ".png"
+                        (folder / f"banner_{idx:02d}{ext}").write_bytes(f.getvalue())
+                save_sponsors({"mode": "direct", "show": show})
+                st.success("Saved.")
+                st.rerun()
+        else:
+            too_many = [i for i, fs in enumerate(monthly_files, start=1) if len(fs) > 4]
+            if too_many:
+                st.error("Please upload at most 4 banners per month.")
+            else:
+                for i, fs in enumerate(monthly_files, start=1):
+                    if fs:
+                        folder = SPONSOR_DIR / f"month_{i:02d}"
+                        _clear_folder(folder)
+                        folder.mkdir(parents=True, exist_ok=True)
+                        for idx, f in enumerate(fs, start=1):
+                            ext = Path(f.name).suffix.lower() or ".png"
+                            (folder / f"banner_{idx:02d}{ext}").write_bytes(f.getvalue())
+                save_sponsors({"mode": "monthwise", "show": show})
+                st.success("Saved.")
+                st.rerun()
+
+    st.divider()
+    if mode_key == "direct":
+        banners = direct_banners()
+        st.subheader(f"Direct banners stored ({len(banners)})")
+        if not banners:
+            st.caption("No direct banners stored yet.")
+        else:
+            cols = st.columns(2)
+            for i, b in enumerate(banners):
+                cols[i % 2].image(b, caption=Path(b).name, use_container_width=True)
+    else:
+        monthly = monthly_banners()
+        total = sum(len(x) for x in monthly)
+        st.subheader(f"Month-wise banners stored ({total})")
+        if total == 0:
+            st.caption("No month-wise banners stored yet.")
+        else:
+            for i, lst in enumerate(monthly, start=1):
+                if lst:
+                    st.markdown(f"**{MONTHS[i-1]}**")
+                    cols = st.columns(3)
+                    for j, b in enumerate(lst[:3]):
+                        cols[j].image(b, caption=Path(b).name, use_container_width=True)
+
+    if st.button("Remove all sponsor banners"):
+        _clear_folder(SPONSOR_DIR / "direct")
+        for i in range(1, 13):
+            _clear_folder(SPONSOR_DIR / f"month_{i:02d}")
+        st.success("All banners removed.")
+        st.rerun()
+
+    st.divider()
+    st.caption(f"Admin: {email}")
+
+STEPS = {"photos": 1, "style": 2, "dates": 3, "preview": 4}
+
+if ss.step == "admin" and is_admin:
+    render_admin_dashboard()
     st.stop()
 
-st.progress(STEPS.get(ss.step, 0) / 4)
-
-# ---------- Step 1: Photos ----------
+# ---------- STEP 1: PHOTOS ----------
 if ss.step == "photos":
+    st.progress(STEPS["photos"] / 4)
     st.subheader("1. Photos")
     st.caption("Location data is removed. Small copies are sent to Google's AI for captions.")
     pmode = st.radio("How do you want to add photos?",
                      ["Direct upload", "Month-wise upload"], key="pmode")
-    uploads = []
-    by_month = []
+    uploads, by_month = [], []
     if pmode == "Direct upload":
         uploads = st.file_uploader("Upload 1 to 60 photos, up to 50 MB each", TYPES,
                                    accept_multiple_files=True, key="direct_files") or []
@@ -207,10 +464,10 @@ if ss.step == "photos":
                     f"Up to 5 photos for {name}", TYPES,
                     accept_multiple_files=True, key=f"m_{name}") or [])
 
-    colb, colc = st.columns(2)
-    if colb.button("← Back"):
+    c1, c2 = st.columns(2)
+    if c1.button("← Back"):
         go("hero")
-    if colc.button("Continue →"):
+    if c2.button("Continue →"):
         try:
             if pmode == "Direct upload":
                 if not 1 <= len(uploads) <= 60:
@@ -230,41 +487,60 @@ if ss.step == "photos":
             st.error("Could not read those photos. Please try again.")
     st.stop()
 
-# ---------- Step 2: Style ----------
+# ---------- STEP 2: STYLE ----------
 if ss.step == "style":
+    st.progress(STEPS["style"] / 4)
     st.subheader("2. Style & opinion")
+    if left <= 0:
+        st.warning("You have no credits remaining. You can still create a calendar, but you'll need to buy credits to download it.")
     choice = st.radio("How do you want the look?",
                       ["Choose from list", "Describe my own", "Trending pick"],
                       key="style_choice")
     picked, typed = None, ""
     if choice == "Choose from list":
-        picked = st.selectbox("Theme", list(THEMES))
+        if ss.get("theme_pick") not in THEMES:
+            ss.theme_pick = list(THEMES)[0]
+        cols = st.columns(2)
+        for idx, tname in enumerate(THEMES):
+            with cols[idx % 2]:
+                st.markdown(theme_card_html(tname, THEMES[tname]), unsafe_allow_html=True)
+                selected = ss.theme_pick == tname
+                if st.button("✓ Selected" if selected else "Choose",
+                             key=f"th_{tname}", disabled=selected,
+                             use_container_width=True):
+                    ss.theme_pick = tname
+                    st.rerun()
+        picked = ss.theme_pick
     elif choice == "Describe my own":
         typed = st.text_input("Describe your theme",
                               placeholder="warm autumn, muted oranges, serif fonts")
     else:
-        typed = st.selectbox("Trending themes", TRENDING)
+        trend = st.selectbox("Trending themes", TRENDING)
+        mapped = TRENDING_MAP.get(trend, list(THEMES)[0])
+        st.markdown(theme_card_html(f"{trend} (preview)", THEMES[mapped]),
+                    unsafe_allow_html=True)
+        typed = trend
 
     note = st.text_input("Caption style (optional)", placeholder="Family, cheerful")
 
     c1, c2, c3 = st.columns(3)
     year = c1.selectbox("Year", [2027, 2028], key="w_year")
     country = c2.selectbox("Holidays for", list(COUNTRIES), key="w_country")
-    size = c3.selectbox("Print size", ["A4", "A3"], key="w_size")
-
+    size = c3.selectbox("Print size", ["A4", "A3", "A5"], key="w_size")
     add_dates = st.checkbox("Add important dates (birthdays, anniversaries…)")
 
-    colb, colc = st.columns(2)
-    if colb.button("← Back"):
+    c1, c2 = st.columns(2)
+    if c1.button("← Back"):
         go("photos")
-    if colc.button("Continue →"):
+    if c2.button("Continue →"):
         ss.year, ss.country, ss.size = year, country, size
         ss.typed_theme, ss.theme_pick, ss.note = typed, picked, note
         go("dates" if add_dates else "create")
     st.stop()
 
-# ---------- Step 3: Important dates ----------
+# ---------- STEP 3: DATES ----------
 if ss.step == "dates":
+    st.progress(STEPS["dates"] / 4)
     st.subheader("3. Important dates")
     d = st.date_input("Date", date(ss.year, 1, 1), date(ss.year, 1, 1),
                       date(ss.year, 12, 31), key=f"d{ss.year}")
@@ -282,28 +558,30 @@ if ss.step == "dates":
     with st.expander(f"{ss.country} holidays in {ss.year}"):
         for day, name in sorted(get_holidays(ss.country, ss.year).items()):
             st.write(f"{day:%d %b}: {name}")
-    colb, colc = st.columns(2)
-    if colb.button("← Back"):
+    c1, c2 = st.columns(2)
+    if c1.button("← Back"):
         go("style")
-    if colc.button("Create my calendar →"):
+    if c2.button("Create my calendar →"):
         go("create")
     st.stop()
 
-# ---------- Create ----------
+# ---------- CREATE ----------
 if ss.step == "create":
     fallback = ss.theme_pick or list(THEMES)[0]
     theme_key = closest_theme(ss.typed_theme, fallback)
     create_calendar(theme_key)
     st.stop()
 
-# ---------- Step 4: Preview & download ----------
+# ---------- PREVIEW ----------
 if ss.step == "preview":
+    st.progress(1.0)
     if ss.pop("flash", False):
         st.info("AI was unavailable, so standard captions were used.")
 
     st.subheader("4. Preview and download")
     if st.button("Start over"):
-        for k in ("cal", "free", "previews", "photos", "photo_mode", "paid", "link", "clean"):
+        for k in ("cal", "free", "previews", "photos", "photo_mode",
+                  "unlocked_branded", "unlocked_clean", "clean", "buy", "buy_qty"):
             ss.pop(k, None)
         ss.specials = {}
         go("hero")
@@ -340,26 +618,130 @@ if ss.step == "preview":
                 raise
             st.error("Could not apply that change. Please try again.")
 
-    st.download_button("Download free PDF", ss.free, "calendar_free.pdf", "application/pdf")
+    # ---- Coins Wallet & Download ----
+    st.markdown("---")
+    st.subheader("\U0001FA99 Your Coins Wallet")
+
+    st.markdown(
+        f"<div style='background:linear-gradient(135deg,#10263B,#16344F);"
+        f"border:1px solid #B8862B;border-radius:16px;padding:20px 24px;"
+        f"margin-bottom:16px;color:#F1EADF;box-shadow:0 8px 24px #0005;'>"
+        f"<div style='display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;'>"
+        f"<div>"
+        f"<div style='font-size:11px;color:#B0A99A;text-transform:uppercase;letter-spacing:1.2px;'>Available Balance</div>"
+        f"<div style='font-size:30px;font-weight:900;color:#FFD27A;line-height:1.2;'>\U0001FA99 {left:,} Coins</div>"
+        f"</div>"
+        f"<div style='text-align:right;font-size:12px;color:#B0A99A;line-height:1.6;'>"
+        f"<div>Standard PDF: <b style='color:#F1EADF;'>\U0001FA99 {COST_BRANDED}</b> (\u20b9{pack_price(COST_BRANDED)})</div>"
+        f"<div>Clean PDF: <b style='color:#F1EADF;'>\U0001FA99 {COST_CLEAN}</b> (\u20b9{pack_price(COST_CLEAN)})</div>"
+        f"<div>Exchange rate: <b>100 Coins = \u20b9{CREDIT_INR_BASE}</b></div>"
+        f"</div>"
+        f"</div></div>",
+        unsafe_allow_html=True,
+    )
+
+    d1, d2 = st.columns(2)
+    with d1:
+        st.markdown("#### \U0001F4C4 Standard PDF")
+        st.caption(f"Includes sponsor/brand footer. Costs \U0001FA99 **{COST_BRANDED} Coins** (\u20b9{pack_price(COST_BRANDED)}).")
+        if ss.get("unlocked_branded"):
+            st.download_button(
+                "\u2b07\ufe0f Download Standard PDF",
+                ss.free,
+                "calendar_standard.pdf",
+                "application/pdf",
+                use_container_width=True,
+                key="dl_branded_pdf",
+            )
+        elif left >= COST_BRANDED:
+            if st.button(
+                f"\U0001FA99 Spend {COST_BRANDED} Coins to Unlock",
+                key="unlock_branded",
+                use_container_width=True,
+            ):
+                auth.change_used(uid, COST_BRANDED, *redis)
+                ss.unlocked_branded = True
+                st.rerun()
+        else:
+            st.button(
+                f"\U0001FA99 Need {COST_BRANDED - left:,} more Coins",
+                disabled=True,
+                key="need_branded",
+                use_container_width=True,
+            )
+
+    with d2:
+        st.markdown("#### \u2728 Clean PDF (No Branding)")
+        st.caption(f"No watermark or sponsor footer. Costs \U0001FA99 **{COST_CLEAN} Coins** (\u20b9{pack_price(COST_CLEAN)}).")
+        if ss.get("unlocked_clean"):
+            st.download_button(
+                "\u2b07\ufe0f Download Clean PDF",
+                ss.clean,
+                "calendar_clean.pdf",
+                "application/pdf",
+                use_container_width=True,
+                key="dl_clean_pdf",
+            )
+        elif left >= COST_CLEAN:
+            if st.button(
+                f"\U0001FA99 Spend {COST_CLEAN} Coins to Unlock",
+                key="unlock_clean",
+                use_container_width=True,
+            ):
+                auth.change_used(uid, COST_CLEAN, *redis)
+                ss.unlocked_clean = True
+                ss.clean = build_pdf(**ss.cal, watermark=False)
+                st.rerun()
+        else:
+            st.button(
+                f"\U0001FA99 Need {COST_CLEAN - left:,} more Coins",
+                disabled=True,
+                key="need_clean",
+                use_container_width=True,
+            )
+
+    st.markdown("---")
+    st.subheader("\U0001F4B3 Buy Coins")
+    st.caption(
+        f"Coins never expire. 100 Coins = \u20b9{CREDIT_INR_BASE}. "
+        f"Use Coins to unlock Standard or Clean PDF downloads."
+    )
+
+    PACK_NAMES = {
+        100: "Starter Pack",
+        300: "Standard Pack",
+        600: "Family Pack",
+        1200: "Value Pack",
+    }
+
+    pack = st.selectbox(
+        "Choose a Coin Pack",
+        PACKS,
+        format_func=lambda q: f"\U0001FA99 {q:,} Coins ({PACK_NAMES.get(q, 'Pack')}) \u2014 \u20b9{pack_price(q)}",
+        key="credit_pack",
+    )
+    amount = pack_price(pack)
     rk, rs = secret("RAZORPAY_KEY_ID"), secret("RAZORPAY_KEY_SECRET")
-    price = int(secret("PRICE_INR", 99))
-    if ss.get("paid"):
-        st.download_button("Download clean PDF", ss.clean, "calendar.pdf", "application/pdf")
-    elif not (rk and rs):
-        st.caption("Paid download is not set up yet.")
+    if not (rk and rs):
+        st.caption("Online payments are not configured yet.")
     else:
-        st.write(f"Remove the branding for ₹{price}. Finish changes before paying.")
-        try:
-            if st.button("Get payment link"):
-                ss.link = payments.create_link(rk, rs, price)
-            if "link" in ss:
-                st.link_button(f"Pay ₹{price}", ss.link[1])
-                if st.button("I have paid"):
-                    if payments.is_paid(rk, rs, ss.link[0]):
-                        ss.clean = build_pdf(**ss.cal, watermark=False)
-                        ss.paid = True
-                        st.rerun()
-                    st.warning("Payment not received yet. Try again shortly.")
-        except payments.requests.RequestException:
-            st.error("Could not reach the payment service. Please try again.")
+        if st.button(f"\U0001FA99 Buy {pack:,} Coins for \u20b9{amount}", key="buy_link_btn", use_container_width=True):
+            ss.buy = payments.create_link(rk, rs, amount)
+            ss.buy_qty = pack
+        if "buy" in ss:
+            st.link_button(
+                f"\U0001FA99 Pay \u20b9{pack_price(ss.buy_qty)} for {ss.buy_qty:,} Coins",
+                ss.buy[1],
+                use_container_width=True,
+            )
+            if st.button("I have paid", key="buy_paid_btn", use_container_width=True):
+                if payments.is_paid(rk, rs, ss.buy[0]):
+                    qty = ss.buy_qty
+                    auth.change_used(uid, -qty, *redis)
+                    ss.pop("buy", None)
+                    ss.pop("buy_qty", None)
+                    st.success(f"\U0001F389 Added \U0001FA99 {qty:,} Coins to your wallet!")
+                    st.rerun()
+                else:
+                    st.warning("Payment not received yet. Please try again shortly.")
     st.stop()

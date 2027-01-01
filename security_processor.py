@@ -7,11 +7,11 @@ def _jpeg(img, side, quality):
     copy = img.copy()
     copy.thumbnail((side, side))
     out = io.BytesIO()
-    copy.save(out, "JPEG", quality=quality)  # no EXIF/GPS is written
+    copy.save(out, "JPEG", quality=quality)  # no EXIF/GPS written
     return out.getvalue()
 
 def sanitize(file):
-    """Returns (print_bytes, thumb_bytes). This code never writes to disk."""
+    """Returns (print_bytes, thumb_bytes). Never writes to disk."""
     if file.size > MAX_BYTES:
         raise ValueError(f"{file.name} is over 50 MB")
     try:
@@ -19,4 +19,4 @@ def sanitize(file):
         img = img.convert("RGB")
     except Exception:
         raise ValueError(f"{file.name} is not a readable photo")
-    return _jpeg(img, 1400, 88), _jpeg(img, 384, 80)
+    return _jpeg(img, 1800, 92), _jpeg(img, 384, 82)
