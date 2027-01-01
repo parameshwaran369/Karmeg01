@@ -88,90 +88,63 @@ def pack_price(q):
 CREDIT_INR = 33
 
 BASE_DIR = Path(__file__).parent
-SPONSOR_FILE = BASE_DIR / "sponsors.json"
-SPONSOR_DIR = BASE_DIR / "sponsor_banners"
 SPONSOR_CACHE_DIR = Path(tempfile.gettempdir()) / "calendar_sponsor_cache"
 
-def _redis_creds():
-    return secret("UPSTASH_REDIS_REST_URL"), secret("UPSTASH_REDIS_REST_TOKEN")
+def _pg_conn():
+    import psycopg2
+    return psycopg2.connect(secret("DATABASE_URL"))
 
-def _redis_available():
-    url, tok = _redis_creds()
-    return bool(url and tok)
-
-def _redis_cmd(*args):
-    url, tok = _redis_creds()
-    if not (url and tok):
-        return None
-    try:
-        r = requests.post(url.rstrip("/"),
-                          headers={"Authorization": f"Bearer {tok}"},
-                          json=list(args), timeout=20)
-        if r.ok:
-            return r.json().get("result")
-    except Exception:
-        pass
-    return None
-
-def _redis_get(key):
-    return _redis_cmd("GET", key)
-
-def _redis_set(key, value):
-    return _redis_cmd("SET", key, value) == "OK"
+def _pg_available():
+    return bool(secret("DATABASE_URL"))
 
 def _empty_manifest():
-    return {"mode": "direct", "show": True, "ver": 0, "direct": [],
-            "months": [[] for _ in range(12)]}
+    return {"mode": "direct", "show": True, "ver": 0,
+            "direct": [], "months": [[] for _ in range(12)]}
 
 def load_manifest():
-    raw = _redis_get("sponsor:manifest")
-    if raw:
+    if not _pg_available():
+        return _empty_manifest()
+    try:
+        conn = _pg_conn()
         try:
-            m = json.loads(raw)
-            m.setdefault("mode", "direct")
-            m.setdefault("show", True)
-            m.setdefault("ver", 0)
-            m.setdefault("direct", [])
-            m.setdefault("months", [[] for _ in range(12)])
-            return m
-        except Exception:
-            pass
+            with conn.cursor() as cur:
+                cur.execute("select mode, show, ver from sponsor_manifest where id=1")
+                row = cur.fetchone()
+                if row:
+                    m = _empty_manifest()
+                    m["mode"], m["show"], m["ver"] = row[0], row[1], row[2]
+                    cur.execute("select bid, ext, kind, month from sponsor_images order by id")
+                    for bid, ext, kind, month in cur.fetchall():
+                        entry = {"id": bid, "ext": ext}
+                        if kind == "direct":
+                            m["direct"].append(entry)
+                        elif month:
+                            m["months"][month - 1].append(entry)
+                    return m
+        finally:
+            conn.close()
+    except Exception:
+        pass
     return _empty_manifest()
 
 def save_manifest(m):
-    m["ver"] = int(time.time() * 1000)
-    _redis_set("sponsor:manifest", json.dumps(m))
-
-def _normalize_banner(data):
+    if not _pg_available():
+        return
+    import time as _t
+    m["ver"] = int(_t.time() * 1000)
     try:
-        img = Image.open(io.BytesIO(data))
-        img.load()
+        conn = _pg_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "update sponsor_manifest set mode=%s, show=%s, ver=%s where id=1",
+                    (m["mode"], m["show"], m["ver"]),
+                )
+                conn.commit()
+        finally:
+            conn.close()
     except Exception:
-        return data, "png"
-    has_alpha = img.mode in ("RGBA", "LA") or (img.mode == "P" and "transparency" in img.info)
-    if has_alpha:
-        img = img.convert("RGBA")
-    else:
-        img = img.convert("RGB")
-    max_w, max_h = 2400, 800
-    if img.width > max_w or img.height > max_h:
-        img.thumbnail((max_w, max_h), Image.LANCZOS)
-    buf = io.BytesIO()
-    if has_alpha:
-        img.save(buf, "PNG", optimize=True)
-        out = buf.getvalue()
-        if len(out) > 700_000:
-            bg = Image.new("RGB", img.size, (11, 22, 34))
-            if img.mode == "RGBA":
-                bg.paste(img, mask=img.split()[-1])
-            else:
-                bg.paste(img)
-            b2 = io.BytesIO()
-            bg.save(b2, "JPEG", quality=85, optimize=True)
-            return b2.getvalue(), "jpg"
-        return out, "png"
-    img.save(buf, "JPEG", quality=88, optimize=True)
-    return buf.getvalue(), "jpg"
+        pass
 
 def _cache_banner(entry, ver):
     bid = entry.get("id")
@@ -182,75 +155,57 @@ def _cache_banner(entry, ver):
     path = SPONSOR_CACHE_DIR / f"{ver}_{bid}.{ext}"
     if path.exists() and path.stat().st_size > 0:
         return str(path)
-    b64 = _redis_get(f"sponsor:img:{bid}")
-    if not b64:
+    if not _pg_available():
         return None
     try:
-        path.write_bytes(base64.b64decode(b64))
-        return str(path)
+        conn = _pg_conn()
+        try:
+            with conn.cursor() as cur:
+                cur.execute("select data from sponsor_images where bid=%s", (bid,))
+                row = cur.fetchone()
+                if row:
+                    path.write_bytes(base64.b64decode(row[0]))
+                    return str(path)
+        finally:
+            conn.close()
     except Exception:
-        return None
+        pass
+    return None
 
 def load_sponsors():
-    if _redis_available():
-        m = load_manifest()
-        return {"mode": m.get("mode", "direct"), "show": m.get("show", True)}
-    if SPONSOR_FILE.exists():
-        try:
-            data = json.loads(SPONSOR_FILE.read_text())
-            data.setdefault("mode", "direct")
-            data.setdefault("show", True)
-            return data
-        except Exception:
-            pass
-    return {"mode": "direct", "show": True}
+    m = load_manifest()
+    return {"mode": m.get("mode", "direct"), "show": m.get("show", True)}
 
 def save_sponsors(data):
-    if _redis_available():
-        m = load_manifest()
-        m["mode"] = data.get("mode", m.get("mode", "direct"))
-        m["show"] = data.get("show", m.get("show", True))
-        save_manifest(m)
-        return
-    SPONSOR_FILE.write_text(json.dumps(data, indent=2))
-
-def _banner_files(folder):
-    if not folder.exists():
-        return []
-    return sorted(p for p in folder.iterdir()
-                  if p.is_file() and p.suffix.lower() in (".png", ".jpg", ".jpeg"))
+    m = load_manifest()
+    m["mode"] = data.get("mode", m.get("mode", "direct"))
+    m["show"] = data.get("show", m.get("show", True))
+    save_manifest(m)
 
 def direct_banners():
-    if _redis_available():
-        m = load_manifest()
-        ver = m.get("ver", 0)
-        out = []
-        for e in m.get("direct", []):
-            path = _cache_banner(e, ver)
-            if path:
-                out.append(path)
-        if out:
-            return out
-    return [str(p) for p in _banner_files(SPONSOR_DIR / "direct")]
+    m = load_manifest()
+    ver = m.get("ver", 0)
+    out = []
+    for e in m.get("direct", []):
+        p = _cache_banner(e, ver)
+        if p:
+            out.append(p)
+    return out
 
 def monthly_banners():
-    if _redis_available():
-        m = load_manifest()
-        ver = m.get("ver", 0)
-        months = m.get("months", [])
-        out = []
-        for i in range(12):
-            entries = months[i] if i < len(months) else []
-            lst = []
-            for e in entries:
-                path = _cache_banner(e, ver)
-                if path:
-                    lst.append(path)
-            out.append(lst)
-        if any(out):
-            return out
-    return [[str(p) for p in _banner_files(SPONSOR_DIR / f"month_{m:02d}")]
-            for m in range(1, 13)]
+    m = load_manifest()
+    ver = m.get("ver", 0)
+    months = m.get("months", [])
+    out = []
+    for i in range(12):
+        entries = months[i] if i < len(months) else []
+        lst = []
+        for e in entries:
+            p = _cache_banner(e, ver)
+            if p:
+                lst.append(p)
+        out.append(lst)
+    return out
 
 def _clear_folder(folder):
     if folder.exists():
@@ -477,16 +432,16 @@ def create_calendar(theme_key):
         st.error("Could not create the calendar. Please try again.")
 
 def render_admin_dashboard():
-    st.header("?? Sponsor Dashboard")
-    st.caption("Manage sponsor banners for **free** calendars. Stored permanently in Redis.")
+    st.header("Sponsor Dashboard")
+    st.caption("Manage sponsor banners for **free** calendars. Stored permanently in Postgres.")
     cfg = load_sponsors()
 
     st.info("""**Banner size guide (A4 / A5 PDF):**
 
-- Usable footer area (A4): **182 mm ? 50 mm** (aspect ? **3.64 : 1**)
-- At 300 DPI: **~2150 ? 590 px**
-- Square QR / logo works up to **50 ? 50 mm**
-- Footer background is `#0B1622` ? transparent PNGs blend nicely.""")
+- Usable footer area (A4): **182 mm x 50 mm** (aspect ~ **3.64 : 1**)
+- At 300 DPI: **~2150 x 590 px**
+- Square QR / logo works up to **50 x 50 mm**
+- Footer background is `#0B1622` - transparent PNGs blend nicely.""")
 
     mode_choice = st.radio(
         "How do you want to add sponsor banners?",
@@ -501,7 +456,7 @@ def render_admin_dashboard():
         monthly_files = []
         if mode_key == "direct":
             direct_files = st.file_uploader(
-                "Upload 1 to 12 banners (PNG/JPG) ? 1?4 shown side-by-side; 5+ spread across months",
+                "Upload 1 to 12 banners (PNG/JPG)",
                 BANNER_TYPES, accept_multiple_files=True, key="sp_direct_files") or []
         else:
             for i, name in enumerate(MONTHS, start=1):
@@ -514,54 +469,59 @@ def render_admin_dashboard():
         save = st.form_submit_button("Save sponsor banners")
 
     if save:
-        if not _redis_available():
-            st.error("UPSTASH_REDIS_REST_URL / TOKEN not configured ? cannot persist banners.")
-        elif mode_key == "direct":
-            if direct_files and len(direct_files) > 12:
-                st.error("Please upload at most 12 banners.")
-            else:
-                m = load_manifest()
-                if direct_files:
-                    entries = []
-                    for f in direct_files:
-                        norm, ext = _normalize_banner(f.getvalue())
-                        bid = uuid.uuid4().hex[:10]
-                        b64 = base64.b64encode(norm).decode("ascii")
-                        if not _redis_set(f"sponsor:img:{bid}", b64):
-                            st.error("Failed to save banner to Redis.")
-                            st.stop()
-                        entries.append({"id": bid, "ext": ext})
-                    m["direct"] = entries
-                m["mode"] = "direct"
-                m["show"] = show
-                save_manifest(m)
-                st.success("Saved.")
-                st.rerun()
+        if not _pg_available():
+            st.error("DATABASE_URL not configured in secrets.")
         else:
-            too_many = [i for i, fs in enumerate(monthly_files, start=1) if len(fs) > 4]
-            if too_many:
-                st.error("Please upload at most 4 banners per month.")
-            else:
-                m = load_manifest()
-                for i, fs in enumerate(monthly_files, start=1):
-                    if fs:
-                        entries = []
-                        for f in fs:
-                            norm, ext = _normalize_banner(f.getvalue())
+            import uuid, base64, io
+            from PIL import Image as PILImage
+            conn = _pg_conn()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("delete from sponsor_images")
+                    if mode_key == "direct":
+                        cur.execute("update sponsor_manifest set mode='direct', show=%s where id=1", (show,))
+                        for f in direct_files[:12]:
+                            try:
+                                img = PILImage.open(io.BytesIO(f.getvalue())).convert("RGB")
+                                img.thumbnail((2400, 800))
+                                buf = io.BytesIO()
+                                img.save(buf, "JPEG", quality=85)
+                                ext = "jpg"
+                                data = buf.getvalue()
+                            except Exception:
+                                ext = Path(f.name).suffix.lstrip(".") or "png"
+                                data = f.getvalue()
                             bid = uuid.uuid4().hex[:10]
-                            b64 = base64.b64encode(norm).decode("ascii")
-                            if not _redis_set(f"sponsor:img:{bid}", b64):
-                                st.error("Failed to save banner to Redis.")
-                                st.stop()
-                            entries.append({"id": bid, "ext": ext})
-                        if len(m.get("months", [])) < 12:
-                            m["months"] = [[] for _ in range(12)]
-                        m["months"][i - 1] = entries
-                m["mode"] = "monthwise"
-                m["show"] = show
-                save_manifest(m)
+                            b64 = base64.b64encode(data).decode("ascii")
+                            cur.execute(
+                                "insert into sponsor_images (bid, data, ext, kind, month) values (%s,%s,%s,%s,%s)",
+                                (bid, b64, ext, "direct", None),
+                            )
+                    else:
+                        cur.execute("update sponsor_manifest set mode='monthwise', show=%s where id=1", (show,))
+                        for m_idx, fs in enumerate(monthly_files, start=1):
+                            for f in fs[:4]:
+                                try:
+                                    img = PILImage.open(io.BytesIO(f.getvalue())).convert("RGB")
+                                    img.thumbnail((2400, 800))
+                                    buf = io.BytesIO()
+                                    img.save(buf, "JPEG", quality=85)
+                                    ext = "jpg"
+                                    data = buf.getvalue()
+                                except Exception:
+                                    ext = Path(f.name).suffix.lstrip(".") or "png"
+                                    data = f.getvalue()
+                                bid = uuid.uuid4().hex[:10]
+                                b64 = base64.b64encode(data).decode("ascii")
+                                cur.execute(
+                                    "insert into sponsor_images (bid, data, ext, kind, month) values (%s,%s,%s,%s,%s)",
+                                    (bid, b64, ext, "monthwise", m_idx),
+                                )
+                    conn.commit()
                 st.success("Saved.")
                 st.rerun()
+            finally:
+                conn.close()
 
     st.divider()
     if mode_key == "direct":
@@ -572,7 +532,7 @@ def render_admin_dashboard():
         else:
             cols = st.columns(2)
             for i, b in enumerate(banners):
-                cols[i % 2].image(b, caption=Path(b).name, use_container_width=True)
+                cols[i % 2].image(b, caption=Path(b).name, width="stretch")
     else:
         monthly = monthly_banners()
         total = sum(len(x) for x in monthly)
@@ -585,17 +545,17 @@ def render_admin_dashboard():
                     st.markdown(f"**{MONTHS[i-1]}**")
                     cols = st.columns(3)
                     for j, b in enumerate(lst[:3]):
-                        cols[j].image(b, caption=Path(b).name, use_container_width=True)
+                        cols[j].image(b, caption=Path(b).name, width="stretch")
 
     if st.button("Remove all sponsor banners"):
-        if _redis_available():
-            m = load_manifest()
-            m["direct"] = []
-            m["months"] = [[] for _ in range(12)]
-            save_manifest(m)
-        _clear_folder(SPONSOR_DIR / "direct")
-        for i in range(1, 13):
-            _clear_folder(SPONSOR_DIR / f"month_{i:02d}")
+        if _pg_available():
+            conn = _pg_conn()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute("delete from sponsor_images")
+                    conn.commit()
+            finally:
+                conn.close()
         st.success("All banners removed.")
         st.rerun()
 
