@@ -19,22 +19,23 @@ from gemini_planner import plan, revise
 from pdf_engine import THEMES, COUNTRIES, build_pdf, get_holidays
 from security_processor import sanitize
 
-st.set_page_config(page_title="AI Custom Calendar Studio 2027", layout="centered")
+st.set_page_config(page_title="Calendar Studio 2027", layout="centered")
+
 st.markdown("""<style>
-@import url('https://fonts.googleapis.com/css2?family=Noto+Serif&family=Roboto:wght@400;700;900&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Noto+Serif:wght@400;700&family=Roboto:wght@400;500;700;900&display=swap');
 .stApp{background:#0A1B2A;color:#F1EADF;font-family:Roboto,sans-serif}
 h1,h2,h3{font-family:'Noto Serif',serif!important}
 h1,h2,h3,label,p,summary{color:#F1EADF!important}
-.hero{min-height:54vh;border-radius:22px;display:flex;flex-direction:column;
- align-items:center;justify-content:center;gap:22px;text-align:center;
+.hero{min-height:58vh;border-radius:22px;display:flex;flex-direction:column;
+ align-items:center;justify-content:center;gap:20px;text-align:center;padding:40px 24px;
  background:radial-gradient(circle at 12% 9%,#E5A93C 0 7px,transparent 8px),
  radial-gradient(circle at 85% 88%,#FFC65C 0 6px,transparent 7px),
  radial-gradient(circle at 22% 93%,#E5A93C 0 4px,transparent 5px),
  radial-gradient(circle at 70% 7%,#FFD97A 0 4px,transparent 5px),
  linear-gradient(150deg,#FBE0A0 0%,#C9A368 25%,#57503F 62%,#262A33 100%)}
-.hero b{font:900 clamp(36px,10vw,56px)/1.3 Roboto,sans-serif;color:#FFD27A;
- text-shadow:0 3px 10px #0008}
-.hero em{font:italic 400 15px/1.4 'Noto Serif',serif;color:#FFF3D6;opacity:.92}
+.hero b{font:900 clamp(36px,10vw,56px)/1.25 Roboto,sans-serif;color:#FFD27A;
+ text-shadow:0 3px 10px #0008;letter-spacing:1px}
+.hero em{font:italic 400 16px/1.5 'Noto Serif',serif;color:#FFF3D6;opacity:.95;max-width:520px}
 .stButton button,.stDownloadButton button,.stLinkButton a,.stFormSubmitButton button{
  width:100%;min-height:50px;border-radius:999px;border:0;
  background:linear-gradient(#FFE29A,#F5A93F)}
@@ -51,7 +52,7 @@ def secret(name, default=""):
 
 ss = st.session_state
 ss.setdefault("specials", {})
-ss.setdefault("step", "hero")
+ss.setdefault("step", "landing")
 BRAND = secret("BRAND_NAME", "Your Brand Name")
 MONTHS = list(calendar.month_name)[1:]
 TYPES = ["jpg", "jpeg", "png", "webp"]
@@ -86,11 +87,10 @@ PACKS = [100, 300, 600, 1200]
 def pack_price(q):
     return q * CREDIT_INR_BASE // CREDIT_BLOCK
 
-CREDIT_INR = CREDIT_INR_BASE
-
 BASE_DIR = Path(__file__).parent
 SPONSOR_CACHE_DIR = Path(tempfile.gettempdir()) / "calendar_sponsor_cache"
 
+# ---------- POSTGRES SPONSOR STORAGE ----------
 def _pg_conn():
     import psycopg2
     return psycopg2.connect(secret("DATABASE_URL"))
@@ -185,12 +185,7 @@ def save_sponsors(data):
 def direct_banners():
     m = load_manifest()
     ver = m.get("ver", 0)
-    out = []
-    for e in m.get("direct", []):
-        p = _cache_banner(e, ver)
-        if p:
-            out.append(p)
-    return out
+    return [p for e in m.get("direct", []) if (p := _cache_banner(e, ver))]
 
 def monthly_banners():
     m = load_manifest()
@@ -199,12 +194,7 @@ def monthly_banners():
     out = []
     for i in range(12):
         entries = months[i] if i < len(months) else []
-        lst = []
-        for e in entries:
-            p = _cache_banner(e, ver)
-            if p:
-                lst.append(p)
-        out.append(lst)
+        out.append([p for e in entries if (p := _cache_banner(e, ver))])
     return out
 
 def sign_out():
@@ -242,19 +232,29 @@ def theme_card_html(name, colors):
   </div>
 </div>"""
 
-# ---------- HERO + SIGN-IN (single screen) ----------
-email = current_email()
-
-if not email:
+# ---------- LANDING PAGE (only one button) ----------
+if ss.step == "landing":
     st.markdown(
-        '<div class="hero"><b>HAPPY<br>NEW YEAR<br>2027</b>'
-        '<em>Your photos. Your dates. A calendar made for you.</em></div>',
+        '<div class="hero">'
+        '<b>HAPPY<br>NEW YEAR<br>2027</b>'
+        '<em>Wishing you a peaceful and joyful year ahead. Let us help you make your days a little more memorable.</em>'
+        '</div>',
         unsafe_allow_html=True,
     )
     st.write("")
+    if st.button("Get My Calendar"):
+        if current_email():
+            ss.step = "photos"
+        else:
+            ss.step = "signin"
+        st.rerun()
+    st.stop()
 
+# ---------- SIGN IN (only reached when not signed in) ----------
+email = current_email()
+if not email:
     st.subheader("Sign in to continue")
-    st.caption("Sign in to get 300 free Coins (3 Standard PDFs or 1 Clean PDF).")
+    st.caption("Get 300 free Coins when you sign in — enough for 3 Standard PDFs or 1 Clean PDF.")
 
     if secret("auth") and st.button("Sign in with Google"):
         st.login()
@@ -267,7 +267,7 @@ if not email:
                 auth.send_otp(address, host, int(secret("SMTP_PORT", 587)), user, pw,
                               secret("SMTP_FROM", user))
                 ss.pending = address
-                st.success("Code sent. Check your inbox and spam.")
+                st.success("Code sent. Please check your inbox and spam folder.")
         except ValueError as e:
             st.error(str(e))
         except OSError:
@@ -283,16 +283,13 @@ if not email:
     elif not secret("auth"):
         st.error("Sign-in is not set up.")
 
-    if st.button("GET MY CALENDAR"):
-        if current_email():
-            ss.step = "photos"
-            st.rerun()
-        else:
-            st.warning("Please sign in first, then click GET MY CALENDAR.")
+    if st.button("Back"):
+        ss.step = "landing"
+        st.rerun()
     st.stop()
 
-# Signed in -> always land on Photos
-if ss.step in ("hero", "signin"):
+# ---------- SIGNED IN ----------
+if ss.step in ("landing", "signin"):
     ss.step = "photos"
     st.rerun()
 
@@ -572,7 +569,7 @@ if ss.step == "photos":
 
     c1, c2 = st.columns(2)
     if c1.button("Back"):
-        go("hero")
+        go("landing")
     if c2.button("Continue"):
         try:
             selected = uploads if pmode == "Direct upload" else [f for m in by_month for f in m]
@@ -720,7 +717,7 @@ if ss.step == "preview":
                   "unlocked_branded", "unlocked_clean", "clean", "buy", "buy_qty"):
             ss.pop(k, None)
         ss.specials = {}
-        go("hero")
+        go("landing")
 
     i = MONTHS.index(st.selectbox("Month", MONTHS))
     st.image(ss.previews[i], width="stretch")
