@@ -208,6 +208,18 @@ def current_email():
         return st.user.email
     return ss.get("email", "")
 
+def display_name(email):
+    if not email:
+        return "there"
+    local = email.split("@")[0]
+    local = local.replace(".", " ").replace("_", " ").replace("-", " ")
+    parts = [p for p in local.split() if p]
+    if not parts:
+        return "there"
+    # capitalize each part, return the first
+    return parts[0].capitalize()
+
+
 def theme_card_html(name, colors):
     bg, ink, accent = colors
     return f"""
@@ -244,7 +256,7 @@ if ss.step == "landing":
     st.write("")
     if st.button("Get My Calendar"):
         if current_email():
-            ss.step = "photos"
+            ss.step = "greet"
         else:
             ss.step = "signin"
         st.rerun()
@@ -277,7 +289,7 @@ if not email:
             if st.button("Verify and sign in"):
                 if auth.check_otp(ss.pending, code):
                     ss.email = ss.pending
-                    ss.step = "photos"
+                    ss.step = "greet"
                     st.rerun()
                 st.error("Wrong or expired code.")
     elif not secret("auth"):
@@ -290,7 +302,7 @@ if not email:
 
 # ---------- SIGNED IN ----------
 if ss.step in ("landing", "signin"):
-    ss.step = "photos"
+    ss.step = "greet"
     st.rerun()
 
 salt = secret("PHONE_HASH_SALT")
@@ -308,8 +320,8 @@ except Exception:
 ADMIN_EMAIL = secret("ADMIN_EMAIL", "karmegtech@gmail.com")
 is_admin = email == ADMIN_EMAIL
 
-if ss.step not in ("admin", "photos", "style", "dates", "create", "preview"):
-    ss.step = "photos"
+if ss.step not in ("admin", "greet", "photos", "style", "dates", "create", "preview"):
+    ss.step = "greet"
 
 with st.sidebar:
     st.write(f"Account: {email}")
@@ -540,6 +552,29 @@ def render_admin_dashboard():
 
 if ss.step == "admin" and is_admin:
     render_admin_dashboard()
+    st.stop()
+
+# ---------- GREETING PAGE ----------
+if ss.step == "greet":
+    name = display_name(email)
+    st.markdown(
+        f"<div style='background:linear-gradient(135deg,#10263B,#16344F);"
+        f"border:1px solid #B8862B;border-radius:18px;padding:36px 28px;"
+        f"text-align:center;margin-top:24px;'>"
+        f"<div style='font-size:26px;font-weight:800;color:#FFD27A;margin-bottom:10px;'>"
+        f"Hi {name}, are you ready?</div>"
+        f"<div style='font-size:15px;color:#F1EADF;opacity:.9;'>"
+        f"Let's create your custom calendar for 2027.</div>"
+        f"</div>",
+        unsafe_allow_html=True,
+    )
+    st.write("")
+    c1, c2 = st.columns(2)
+    if c1.button("Yes, go ahead"):
+        go("photos")
+    if c2.button("Not now"):
+        ss.step = "landing"
+        st.rerun()
     st.stop()
 
 # ---------- STEP 1: PHOTOS ----------
