@@ -42,6 +42,47 @@ h1,h2,h3,label,p,summary{color:#F1EADF!important}
 .stButton button *,.stDownloadButton button *,.stLinkButton a *,
 .stFormSubmitButton button *{color:#0A1B2A!important;font-weight:700}
 input,textarea{font-size:16px!important}
+
+    /* Hide the default collapse arrow */
+    [data-testid="stSidebarCollapseButton"],
+    [data-testid="collapsedControl"] button,
+    button[aria-label="Close sidebar"],
+    button[aria-label="Open sidebar"] {
+        display: none !important;
+    }
+    [data-testid="collapsedControl"] {
+        width: 44px !important;
+        height: 44px !important;
+        background: transparent !important;
+        border: 0 !important;
+        border-radius: 50% !important;
+        overflow: hidden !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        cursor: pointer !important;
+        box-shadow: 0 4px 12px #0006 !important;
+        margin: 12px 0 0 12px !important;
+        padding: 0 !important;
+    }
+    .profile-dp {
+        width: 44px;
+        height: 44px;
+        border-radius: 50%;
+        background: linear-gradient(135deg, #FFE29A, #F5A93F);
+        color: #0A1B2A;
+        font-family: 'Roboto', sans-serif;
+        font-weight: 900;
+        font-size: 18px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-transform: uppercase;
+        user-select: none;
+        cursor: pointer;
+        box-shadow: 0 4px 12px #0006;
+    }
+
 </style>""", unsafe_allow_html=True)
 
 def secret(name, default=""):
@@ -207,6 +248,22 @@ def current_email():
     if getattr(st.user, "is_logged_in", False) and st.user.get("email_verified"):
         return st.user.email
     return ss.get("email", "")
+
+def profile_dp_initial(email):
+    if not email:
+        return "?"
+    local = email.split("@")[0].strip()
+    if not local:
+        return "?"
+    parts = [p for p in local.replace(".", " ").replace("_", " ").replace("-", " ").split() if p]
+    return (parts[0][0] if parts else local[0]).upper()
+
+def inject_profile_dp(initial):
+    st.markdown(
+        f"<div class='profile-dp' title='Account'>{initial}</div>",
+        unsafe_allow_html=True,
+    )
+
 
 def display_name(email):
     if not email:
